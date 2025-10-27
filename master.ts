@@ -172,7 +172,6 @@ interface DynamicTuning {
 }
 
 type PlayerInfo = ReturnType<NS['getPlayer']>
-type BasicHGWOptions = import('./NetscriptDefinitions').BasicHGWOptions
 type StockAction = 'long' | 'short' | 'neutral'
 
 interface StockSignal {
@@ -333,15 +332,15 @@ function ensureStockAccess(ns: NS) {
   if (!stock) return null
 
   try {
-    if (!stock.hasWseAccount()) stock.purchaseWseAccount()
-    if (!stock.hasWseAccount()) return null
+    if (!stock.hasWSEAccount()) stock.purchaseWseAccount()
+    if (!stock.hasWSEAccount()) return null
   } catch {
     return null
   }
 
   try {
-    if (!stock.hasTixApiAccess()) stock.purchaseTixApi()
-    if (!stock.hasTixApiAccess()) return null
+    if (!stock.has4SDataTIXAPI()) stock.purchaseTixApi()
+    if (!stock.has4SDataTIXAPI()) return null
   } catch {
     return null
   }
@@ -349,7 +348,7 @@ function ensureStockAccess(ns: NS) {
   return stock
 }
 
-function hasOpenStockPositions(stock: Stock) {
+function hasOpenStockPositions(stock: TIX) {
   try {
     for (const symbol of stock.getSymbols()) {
       const position = stock.getPosition(symbol)
@@ -363,7 +362,7 @@ function hasOpenStockPositions(stock: Stock) {
   return false
 }
 
-function buildServerToStockMap(orders: WorkOrder[], stock: Stock) {
+function buildServerToStockMap(orders: WorkOrder[], stock: TIX) {
   const serverToSymbol = new Map<string, string>()
   const organizationToSymbol = new Map<string, string>()
 
@@ -396,7 +395,7 @@ function evaluateStockStrategy(ns: NS, orders: WorkOrder[]): StockPlan | null {
 
   const shortingAvailable = (() => {
     try {
-      return stock.has4SDataTixApi()
+      return stock.has4SDataTIXAPI()
     } catch {
       return false
     }
@@ -508,7 +507,7 @@ function executeStockTrades(ns: NS, plan: StockPlan) {
 
   const shortingAvailable = (() => {
     try {
-      return stock.has4SDataTixApi()
+      return stock.has4SDataTIXAPI()
     } catch {
       return false
     }
