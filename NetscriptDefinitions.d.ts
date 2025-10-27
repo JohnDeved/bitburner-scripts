@@ -399,7 +399,7 @@ interface BasicHGWOptions {
    * Accepts positive non integer values.
    */
   threads?: number;
-  /** Set to true this action will affect the stock market. */
+  /** When true, {@link NS.hack | hack} decreases and {@link NS.grow | grow} increases the target's linked stock forecast (if any). Ignored by {@link NS.weaken | weaken}. Defaults to false. */
   stock?: boolean;
   /** Number of additional milliseconds that will be spent waiting between the start of the function and when it
    * completes. */
@@ -2157,6 +2157,8 @@ export interface Singularity {
    * This function will set you to start working at your current job at a specified company at which you are employed.
    * If you are already in the middle of some “working” action (such as working for a faction, training at a gym, or
    * creating a program), then running this function will cancel that action.
+   *
+   * Working for a company nudges that company's stock forecast upward over time when the organization has a tradable stock.
    *
    * This function will return true if the player starts working, and false otherwise.
    *
@@ -6354,9 +6356,11 @@ export interface NS {
    * A script can hack a server from anywhere. It does not need to be running on the same
    * server to hack that server. For example, you can create a script that hacks the `foodnstuff`
    * server and run that script on any server in the game.
+  *
+  * A successful `hack()` on a server will raise that server’s security level by 0.002 per thread. You can use
+  * {@link NS.hackAnalyzeSecurity | hackAnalyzeSecurity} to calculate the security increase for a number of threads.
    *
-   * A successful `hack()` on a server will raise that server’s security level by 0.002 per thread. You can use
-   * {@link NS.hackAnalyzeSecurity | hackAnalyzeSecurity} to calculate the security increase for a number of threads.
+   * Setting `opts?.stock` to `true` attempts to push the hacked server’s corresponding stock forecast downward over time when the server has a tradable stock.
    *
    * @example
    * ```js
@@ -6403,6 +6407,8 @@ export interface NS {
    * level to run the command. It also raises the security level of the target server based on the number of threads.
    * The security increase can be determined using {@link NS.growthAnalyzeSecurity | growthAnalyzeSecurity}.
    *
+   * Setting `opts?.stock` to `true` attempts to push the grown server’s corresponding stock forecast upward over time when the server has a tradable stock.
+   *
    * @example
    * ```js
    * let currentMoney = ns.getServerMoneyAvailable("n00dles");
@@ -6429,6 +6435,8 @@ export interface NS {
    * Like {@link NS.hack | hack} and {@link NS.grow| grow}, `weaken` can be called on any server, regardless of
    * where the script is running. This function requires root access to the target server, but
    * there is no required hacking level to run the function.
+   *
+   * The `opts?.stock` flag is accepted for consistency with {@link NS.hack | hack} and {@link NS.grow | grow}, but it has no effect on stock forecasts.
    *
    * @example
    * ```js

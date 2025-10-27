@@ -97,8 +97,8 @@ const BASE_HACK_FRACTION = 0.15
 const MAX_HACK_FRACTION = 0.4
 const MIN_HACK_FRACTION = 0.03
 const MAINTENANCE_BUFFER = 0.02
-const USE_HOME_AS_SLAVE = true
-const HOME_RAM_RESERVE = 16
+const USE_HOME_AS_SLAVE = false
+const HOME_RAM_RESERVE = 32
 const MAX_GROW_THREADS = 4000
 const MAX_WEAKEN_THREADS = 4000
 const MAX_HACK_THREADS = 4000
@@ -111,8 +111,6 @@ const MAX_ACCEPTABLE_RUNTIME_MS = 4 * 60 * 1000
 const MIN_SECURITY_GAP_FOR_WEAKEN = 0.005
 const MIN_HACK_IMPACT = 500
 const MAX_SAFE_MONEY_RATIO_FOR_HACK = Math.max(0, HACK_READY_RATIO - 0.28)
-const FEEDBACK_PORT = 20
-const METRIC_STALE_RESET_MS = 10 * 60 * 1000
 const INTENT_VALUE_MULTIPLIERS: Record<string, number> = {
   maintain: 1.8,
   prep: 1.4,
@@ -160,134 +158,6 @@ interface DynamicTuning {
 }
 
 type PlayerInfo = ReturnType<NS['getPlayer']>
-
-type SlaveFeedbackKind = 'hack' | 'grow' | 'weak'
-
-interface SlaveFeedback {
-  kind: SlaveFeedbackKind
-  target: string
-  amount: number
-  threads: number
-  runtimeMs: number
-  host?: string
-  timestamp: number
-  intent?: string
-}
-
-interface TargetMetrics {
-  hackSuccessEma: number
-  hackProfitPerMsEma: number
-  hackThreadsEma: number
-  growGainPerMsEma: number
-  weakenImpactPerMsEma: number
-  samples: number
-  lastUpdate: number
-}
-
-const targetMetrics = new Map<string, TargetMetrics>()
-
-const METRIC_ALPHA = 0.25
-const METRIC_BLEND_WEIGHT = 0.45
-const MAX_FEEDBACK_BATCH = 200
-
-function createEmptyMetrics(): TargetMetrics {
-  return {
-    hackSuccessEma: 0,
-    hackProfitPerMsEma: 0,
-    hackThreadsEma: 0,
-    growGainPerMsEma: 0,
-    weakenImpactPerMsEma: 0,
-    samples: 0,
-    lastUpdate: 0,
-  }
-}
-
-function applyEma(current: number, value: number, samples: number, alpha = METRIC_ALPHA) {
-  if (!Number.isFinite(value)) return current
-  if (samples <= 0 || !Number.isFinite(current) || current <= 0) return value
-  return current * (1 - alpha) + value * alpha
-}
-
-function blendEstimates(model: number, empirical: number, weight = METRIC_BLEND_WEIGHT) {
-  if (!Number.isFinite(empirical) || empirical <= 0) return model
-  if (!Number.isFinite(model) || model <= 0) return empirical
-  return model * (1 - weight) + empirical * weight
-}
-
-function recordFeedbackSample(feedback: SlaveFeedback) {
-  const now = Date.now()
-  let metrics = targetMetrics.get(feedback.target)
-  if (!metrics || now - metrics.lastUpdate > METRIC_STALE_RESET_MS) {
-    metrics = createEmptyMetrics()
-  }
-
-  const threads = Math.max(1, Math.floor(feedback.threads ?? 1))
-  const runtimeMs = Math.max(1, Math.floor(feedback.runtimeMs ?? 0))
-  const amount = Number.isFinite(feedback.amount) ? feedback.amount : 0
-
-  switch (feedback.kind) {
-    case 'hack': {
-      const successValue = amount > 0 ? 1 : 0
-      const perThreadPerMs = amount / runtimeMs / threads
-      metrics.hackSuccessEma = applyEma(metrics.hackSuccessEma, successValue, metrics.samples)
-      metrics.hackProfitPerMsEma = applyEma(metrics.hackProfitPerMsEma, perThreadPerMs, metrics.samples)
-      metrics.hackThreadsEma = applyEma(metrics.hackThreadsEma, threads, metrics.samples)
-      break
-    }
-    case 'grow': {
-      const perThreadPerMs = amount / runtimeMs / threads
-      metrics.growGainPerMsEma = applyEma(metrics.growGainPerMsEma, perThreadPerMs, metrics.samples)
-      break
-    }
-    case 'weak': {
-      const perThreadPerMs = amount / runtimeMs / threads
-      metrics.weakenImpactPerMsEma = applyEma(metrics.weakenImpactPerMsEma, perThreadPerMs, metrics.samples)
-      break
-    }
-    default:
-      break
-  }
-
-  metrics.samples = Math.min(metrics.samples + 1, 10_000)
-  metrics.lastUpdate = feedback.timestamp ?? now
-  targetMetrics.set(feedback.target, metrics)
-}
-
-function drainSlaveFeedback(ns: NS) {
-  if (typeof ns.peek !== 'function' || typeof ns.readPort !== 'function') return
-
-  let processed = 0
-  while (processed < MAX_FEEDBACK_BATCH && ns.peek(FEEDBACK_PORT) !== 'NULL PORT DATA') {
-    const raw = ns.readPort(FEEDBACK_PORT)
-    if (raw === 'NULL PORT DATA') break
-    processed++
-
-    if (typeof raw !== 'string') continue
-
-    try {
-      const parsed: Partial<SlaveFeedback> = JSON.parse(raw)
-      if (!parsed || typeof parsed.target !== 'string' || typeof parsed.kind !== 'string') continue
-
-      const amount = Number(parsed.amount ?? 0)
-      const threads = Number(parsed.threads ?? 1)
-      const runtimeMs = Number(parsed.runtimeMs ?? 0)
-      const timestamp = Number(parsed.timestamp ?? Date.now())
-
-      recordFeedbackSample({
-        kind: parsed.kind as SlaveFeedbackKind,
-        target: parsed.target,
-        amount: Number.isFinite(amount) ? amount : 0,
-        threads: Number.isFinite(threads) ? threads : 1,
-        runtimeMs: Number.isFinite(runtimeMs) ? runtimeMs : 0,
-        host: typeof parsed.host === 'string' ? parsed.host : undefined,
-        timestamp: Number.isFinite(timestamp) ? timestamp : Date.now(),
-        intent: typeof parsed.intent === 'string' ? parsed.intent : undefined,
-      })
-    } catch {
-      // Ignore malformed feedback entries.
-    }
-  }
-}
 
 // --- Cached Lookups ----------------------------------------------------------------
 
@@ -620,22 +490,8 @@ function scoreServer(ns: NS, server: Server) {
   const effectiveMoney = moneyMax <= 0
     ? moneyAvailable
     : (moneyAvailable * 0.4 + moneyMax * 0.6)
-  const baseProfitPerMs = (effectiveMoney * hackFraction) / Math.max(1, cycleTime)
-
-  let profitPerMs = baseProfitPerMs
-  let successEstimate = hackChance
-  const metrics = targetMetrics.get(server.hostname)
-  if (metrics && metrics.samples > 0) {
-    if (metrics.hackProfitPerMsEma > 0 && metrics.hackThreadsEma > 0) {
-      const empiricalPerMs = metrics.hackProfitPerMsEma * Math.max(1, metrics.hackThreadsEma)
-      profitPerMs = blendEstimates(profitPerMs, empiricalPerMs)
-    }
-    if (metrics.hackSuccessEma > 0) {
-      successEstimate = blendEstimates(successEstimate, metrics.hackSuccessEma, 0.5)
-    }
-  }
-
-  return (profitPerMs * successEstimate) / prepPenalty
+  const profit = effectiveMoney * hackFraction * hackChance
+  return profit / (cycleTime * prepPenalty)
 }
 
 export function pickTopTargets(ns: NS, maxTargets = BASE_PRIMARY_TARGET_COUNT, servers = deepScanServers(ns)) {
@@ -752,7 +608,6 @@ function createResidualOrder(ns: NS, hosts: HostState[], targets: Server[], prim
   const moneyMax = residualTarget.moneyMax ?? 0
   const moneyAvailable = residualTarget.moneyAvailable ?? 0
   const moneyRatio = moneyMax > 0 ? moneyAvailable / moneyMax : 1
-  const metrics = targetMetrics.get(residualTarget.hostname)
 
   const needsWeaken = securityGap > Math.max(SECURITY_THRESHOLD, 0.25)
   const needsGrow = !needsWeaken && moneyMax > 0 && moneyRatio < MONEY_RATIO_THRESHOLD
@@ -771,26 +626,14 @@ function createResidualOrder(ns: NS, hosts: HostState[], targets: Server[], prim
 
   if (needsWeaken) {
     const weakenEffect = ns.weakenAnalyze(1, residualCores)
-    timeMs = times.weaken
     baseValue = Math.min(securityGap, totalThreads * weakenEffect)
-    if (metrics && metrics.weakenImpactPerMsEma > 0) {
-      const empirical = metrics.weakenImpactPerMsEma * totalThreads * timeMs
-      baseValue = blendEstimates(baseValue, empirical, 0.5)
-    }
+    timeMs = times.weaken
   } else if (needsGrow) {
-    timeMs = times.grow
     baseValue = Math.max(0, moneyMax - moneyAvailable)
-    if (metrics && metrics.growGainPerMsEma > 0) {
-      const empirical = metrics.growGainPerMsEma * totalThreads * timeMs
-      baseValue = blendEstimates(baseValue, empirical, 0.5)
-    }
+    timeMs = times.grow
   } else {
-    timeMs = times.grow
     baseValue = Math.max(0, moneyMax - moneyAvailable)
-    if (metrics && metrics.growGainPerMsEma > 0) {
-      const empirical = metrics.growGainPerMsEma * totalThreads * timeMs
-      baseValue = blendEstimates(baseValue, empirical, 0.5)
-    }
+    timeMs = times.grow
   }
 
   const orderValue = computeOrderEfficiency(baseValue, totalThreads, scriptRam, timeMs)
@@ -829,7 +672,6 @@ function buildWorkOrders(
   for (let index = 0; index < targets.length; index++) {
     const target = targets[index]
     const refreshed = ns.getServer(target.hostname)
-    const metrics = targetMetrics.get(refreshed.hostname)
     const basePriority = index * 10
     const isPrimary = index < primaryTargetCount
 
@@ -850,12 +692,8 @@ function buildWorkOrders(
       const coverage = runningWeakenThreadsBase + scheduledWeakenForTarget
       const missingThreads = Math.max(0, requiredThreads - coverage)
       if (missingThreads > 0) {
-        let effectEstimate = Math.min(securityGap, missingThreads * weakenPerThread)
-        if (metrics && metrics.weakenImpactPerMsEma > 0) {
-          const empiricalEffect = metrics.weakenImpactPerMsEma * missingThreads * Math.max(1, weakenTime)
-          effectEstimate = blendEstimates(effectEstimate, empiricalEffect, 0.5)
-        }
-        const orderValue = computeOrderEfficiency(effectEstimate, missingThreads, weakenRam, weakenTime)
+        const totalEffect = Math.min(securityGap, missingThreads * weakenPerThread)
+        const orderValue = computeOrderEfficiency(totalEffect, missingThreads, weakenRam, weakenTime)
         orders.push({
           script: 'zombie/slave-weak.ts',
           target: refreshed,
@@ -891,12 +729,8 @@ function buildWorkOrders(
         const missingGrowThreads = Math.max(0, requiredGrowThreads - runningGrowThreads)
         if (missingGrowThreads > 0) {
           const targetMoney = MONEY_RATIO_THRESHOLD * moneyMax
-          let gainEstimate = Math.max(0, targetMoney - moneyAvailable)
-          if (metrics && metrics.growGainPerMsEma > 0) {
-            const empiricalGain = metrics.growGainPerMsEma * missingGrowThreads * Math.max(1, growTime)
-            gainEstimate = blendEstimates(gainEstimate, empiricalGain, 0.5)
-          }
-          const orderValue = computeOrderEfficiency(gainEstimate, missingGrowThreads, growRam, growTime)
+          const expectedGain = Math.max(0, targetMoney - moneyAvailable)
+          const orderValue = computeOrderEfficiency(expectedGain, missingGrowThreads, growRam, growTime)
           orders.push({
             script: 'zombie/slave-grow.ts',
             target: refreshed,
@@ -913,11 +747,7 @@ function buildWorkOrders(
             const requiredMaintain = Math.min(MAX_WEAKEN_THREADS, Math.ceil(growSecurity / weakenPerThread))
             const missingMaintain = Math.max(0, requiredMaintain - coverage)
             if (missingMaintain > 0) {
-              let weakenImpact = Math.min(growSecurity, missingMaintain * weakenPerThread)
-              if (metrics && metrics.weakenImpactPerMsEma > 0) {
-                const empiricalImpact = metrics.weakenImpactPerMsEma * missingMaintain * Math.max(1, weakenTime)
-                weakenImpact = blendEstimates(weakenImpact, empiricalImpact, 0.5)
-              }
+              const weakenImpact = Math.min(growSecurity, missingMaintain * weakenPerThread)
               const weakenValue = computeOrderEfficiency(weakenImpact, missingMaintain, weakenRam, weakenTime)
               orders.push({
                 script: 'zombie/slave-weak.ts',
@@ -965,20 +795,12 @@ function buildWorkOrders(
     const missingHackThreads = Math.max(0, desiredHackThreads - runningHackThreads)
     let securityDebt = 0
     if (missingHackThreads > 0) {
-      let profitEstimate = moneyAvailable * targetHackFraction
-      const expectedChanceBase = formulasAvailable && player
+      const expectedProfit = moneyAvailable * targetHackFraction
+      const expectedChance = formulasAvailable && player
         ? ns.formulas.hacking.hackChance(refreshed, player)
         : ns.hackAnalyzeChance(refreshed.hostname)
-      let successEstimate = expectedChanceBase
-      if (metrics && metrics.hackProfitPerMsEma > 0) {
-        const empiricalProfit = metrics.hackProfitPerMsEma * missingHackThreads * Math.max(1, times.hack)
-        profitEstimate = blendEstimates(profitEstimate, empiricalProfit, 0.5)
-      }
-      if (metrics && metrics.hackSuccessEma > 0) {
-        successEstimate = blendEstimates(successEstimate, metrics.hackSuccessEma, 0.5)
-      }
       const expectedTime = Math.max(1, times.hack)
-      const orderValue = computeOrderEfficiency(profitEstimate * successEstimate, missingHackThreads, hackRam, expectedTime)
+      const orderValue = computeOrderEfficiency(expectedProfit * expectedChance, missingHackThreads, hackRam, expectedTime)
       orders.push({
         script: 'zombie/slave-hack.ts',
         target: refreshed,
@@ -1011,12 +833,8 @@ function buildWorkOrders(
         const runningRegrow = getRunningThreads(runningMap, 'zombie/slave-grow.ts', refreshed.hostname)
         const missingRegrow = Math.max(0, regrowThreads - runningRegrow)
         if (missingRegrow > 0) {
-          let regainEstimate = moneyAvailable * Math.min(1, stolenFraction)
-          if (metrics && metrics.growGainPerMsEma > 0) {
-            const empiricalGain = metrics.growGainPerMsEma * missingRegrow * Math.max(1, growTime)
-            regainEstimate = blendEstimates(regainEstimate, empiricalGain, 0.5)
-          }
-          const orderValue = computeOrderEfficiency(regainEstimate, missingRegrow, growRam, growTime)
+          const expectedRegain = moneyAvailable * Math.min(1, stolenFraction)
+          const orderValue = computeOrderEfficiency(expectedRegain, missingRegrow, growRam, growTime)
           orders.push({
             script: 'zombie/slave-grow.ts',
             target: refreshed,
@@ -1037,11 +855,7 @@ function buildWorkOrders(
       const requiredCompensation = Math.min(MAX_WEAKEN_THREADS, Math.ceil(securityDebt / weakenPerThread))
       const missingCompensation = Math.max(0, requiredCompensation - coverage)
       if (missingCompensation > 0) {
-        let weakenImpact = Math.min(securityDebt, missingCompensation * weakenPerThread)
-        if (metrics && metrics.weakenImpactPerMsEma > 0) {
-          const empiricalImpact = metrics.weakenImpactPerMsEma * missingCompensation * Math.max(1, times.weaken)
-          weakenImpact = blendEstimates(weakenImpact, empiricalImpact, 0.5)
-        }
+        const weakenImpact = Math.min(securityDebt, missingCompensation * weakenPerThread)
         const orderValue = computeOrderEfficiency(weakenImpact, missingCompensation, weakenRam, times.weaken)
         orders.push({
           script: 'zombie/slave-weak.ts',
@@ -1119,25 +933,23 @@ function buildSchedulerContext(ns: NS): SchedulerContext | null {
 
 export async function main(ns: NS) {
   while (true) {
-    drainSlaveFeedback(ns)
+    await ns.sleep(MIN_SLEEP_MS)
 
     const context = buildSchedulerContext(ns)
-    if (context) {
-      const activeCount = Math.min(context.primaryCount, context.targets.length)
+    if (!context) continue
 
-      let orders = buildWorkOrders(ns, context.targets, context.running, context.hosts, activeCount, context.tuning)
-      let residualOrder = createResidualOrder(ns, context.hosts, context.targets, activeCount)
+    const activeCount = Math.min(context.primaryCount, context.targets.length)
 
-      if (orders.length === 0 && !residualOrder) {
-        orders = buildWorkOrders(ns, context.targets, context.running, context.hosts, activeCount, context.tuning, true)
-        residualOrder = createResidualOrder(ns, context.hosts, context.targets, activeCount, true)
-      }
+    let orders = buildWorkOrders(ns, context.targets, context.running, context.hosts, activeCount, context.tuning)
+    let residualOrder = createResidualOrder(ns, context.hosts, context.targets, activeCount)
 
-      if (residualOrder) orders.push(residualOrder)
-
-      dispatchOrders(ns, context.hosts, orders)
+    if (orders.length === 0 && !residualOrder) {
+      orders = buildWorkOrders(ns, context.targets, context.running, context.hosts, activeCount, context.tuning, true)
+      residualOrder = createResidualOrder(ns, context.hosts, context.targets, activeCount, true)
     }
 
-    await ns.sleep(MIN_SLEEP_MS)
+    if (residualOrder) orders.push(residualOrder)
+
+    dispatchOrders(ns, context.hosts, orders)
   }
 }
