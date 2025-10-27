@@ -87,6 +87,19 @@ export function findAllAvailableSlaveServers(ns: NS, servers = deepScanServers(n
 
 const scriptNames = ['zombie/slave-hack.ts', 'zombie/slave-grow.ts', 'zombie/slave-weak.ts'] as const
 const managedScripts = new Set(scriptNames)
+const WORK_ORDER_PORT = 19
+
+const STOCK_MIN_THREAD_IMPACT = 60
+const STOCK_HACK_DOMINANCE_RATIO = 1.2
+const STOCK_GROW_DOMINANCE_RATIO = 1.35
+const STOCK_MAX_SHARE_FRACTION = 0.2
+const STOCK_ABSOLUTE_SHARE_LIMIT = 50_000
+const STOCK_MIN_SHARES = 100
+const STOCK_MIN_SHARE_DELTA = 25
+const STOCK_THREAD_SCALE = 1500
+const STOCK_BUDGET_FRACTION = 0.35
+const STOCK_MINIMUM_FUNDS = 10_000_000
+const STOCK_UPDATE_INTERVAL_MS = 6_000
 
 const BASE_PRIMARY_TARGET_COUNT = 2
 const SECURITY_THRESHOLD = 2
@@ -131,6 +144,7 @@ interface WorkOrder {
   description: string
   value: number
   intent?: string
+  stock?: boolean
 }
 
 interface HostState {
@@ -158,6 +172,26 @@ interface DynamicTuning {
 }
 
 type PlayerInfo = ReturnType<NS['getPlayer']>
+type BasicHGWOptions = import('./NetscriptDefinitions').BasicHGWOptions
+type StockAction = 'long' | 'short' | 'neutral'
+
+interface StockSignal {
+  symbol: string
+  action: StockAction
+  intensity: number
+  impact: { hack: number; grow: number }
+  currentLong: number
+  currentShort: number
+  maxShares: number
+}
+
+interface StockPlan {
+  signals: StockSignal[]
+  serverToSymbol: Map<string, string>
+}
+
+let lastStockTradeTime = 0
+let ticketCounter = 0
 
 // --- Cached Lookups ----------------------------------------------------------------
 
@@ -289,6 +323,288 @@ function getHostComparator(script: ScriptName) {
   return (a: HostState, b: HostState) => {
     if (b.cpuCores !== a.cpuCores) return b.cpuCores - a.cpuCores
     return b.freeRam - a.freeRam
+  }
+}
+
+// --- Stock Market Integration -----------------------------------------------------
+
+function ensureStockAccess(ns: NS) {
+  const stock = ns.stock
+  if (!stock) return null
+
+  try {
+    if (!stock.hasWseAccount()) stock.purchaseWseAccount()
+    if (!stock.hasWseAccount()) return null
+  } catch {
+    return null
+  }
+
+  try {
+    if (!stock.hasTixApiAccess()) stock.purchaseTixApi()
+    if (!stock.hasTixApiAccess()) return null
+  } catch {
+    return null
+  }
+
+  return stock
+}
+
+function hasOpenStockPositions(stock: Stock) {
+  try {
+    for (const symbol of stock.getSymbols()) {
+      const position = stock.getPosition(symbol)
+      const sharesLong = position[0] ?? 0
+      const sharesShort = position[2] ?? 0
+      if (sharesLong > 0 || sharesShort > 0) return true
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
+function buildServerToStockMap(orders: WorkOrder[], stock: Stock) {
+  const serverToSymbol = new Map<string, string>()
+  const organizationToSymbol = new Map<string, string>()
+
+  try {
+    for (const symbol of stock.getSymbols()) {
+      try {
+        const organization = stock.getOrganization(symbol)
+        if (organization) organizationToSymbol.set(organization.toLowerCase(), symbol)
+      } catch {
+        // Ignore access errors for individual symbols
+      }
+    }
+  } catch {
+    return serverToSymbol
+  }
+
+  for (const order of orders) {
+    const organization = order.target.organizationName?.toLowerCase()
+    if (!organization) continue
+    const symbol = organizationToSymbol.get(organization)
+    if (symbol) serverToSymbol.set(order.target.hostname, symbol)
+  }
+
+  return serverToSymbol
+}
+
+function evaluateStockStrategy(ns: NS, orders: WorkOrder[]): StockPlan | null {
+  const stock = ensureStockAccess(ns)
+  if (!stock) return null
+
+  const shortingAvailable = (() => {
+    try {
+      return stock.has4SDataTixApi()
+    } catch {
+      return false
+    }
+  })()
+
+  const serverToSymbol = buildServerToStockMap(orders, stock)
+  for (const order of orders) {
+    order.stock = false
+  }
+
+  const interestedSymbols = new Set<string>(serverToSymbol.values())
+  const impactBySymbol = new Map<string, { hack: number; grow: number }>()
+
+  for (const order of orders) {
+    const symbol = serverToSymbol.get(order.target.hostname)
+    if (!symbol) continue
+    if (!impactBySymbol.has(symbol)) impactBySymbol.set(symbol, { hack: 0, grow: 0 })
+    const impact = impactBySymbol.get(symbol)!
+    if (order.script === 'zombie/slave-hack.ts') impact.hack += order.threads
+    else if (order.script === 'zombie/slave-grow.ts') impact.grow += order.threads
+  }
+
+  try {
+    for (const symbol of stock.getSymbols()) {
+      interestedSymbols.add(symbol)
+    }
+  } catch {
+    // ignore symbol enumeration errors
+  }
+
+  const signals: StockSignal[] = []
+  for (const symbol of interestedSymbols) {
+    let sharesLong = 0
+    let sharesShort = 0
+    let maxShares = 0
+
+    try {
+      const position = stock.getPosition(symbol)
+      sharesLong = position[0] ?? 0
+      sharesShort = position[2] ?? 0
+      maxShares = stock.getMaxShares(symbol)
+    } catch {
+      continue
+    }
+
+    const impact = impactBySymbol.get(symbol) ?? { hack: 0, grow: 0 }
+    const hackThreads = impact.hack
+    const growThreads = impact.grow
+    const totalThreads = hackThreads + growThreads
+
+    let action: StockAction = 'neutral'
+    let intensity = 0
+
+    if (
+      hackThreads >= STOCK_MIN_THREAD_IMPACT &&
+      hackThreads >= growThreads * STOCK_HACK_DOMINANCE_RATIO &&
+      shortingAvailable
+    ) {
+      action = 'short'
+      intensity = Math.min(1, hackThreads / Math.max(1, totalThreads))
+    } else if (
+      growThreads >= STOCK_MIN_THREAD_IMPACT &&
+      growThreads >= hackThreads * STOCK_GROW_DOMINANCE_RATIO
+    ) {
+      action = 'long'
+      intensity = Math.min(1, growThreads / Math.max(1, totalThreads))
+    }
+
+    if (action === 'neutral' && sharesLong === 0 && sharesShort === 0) continue
+    if (maxShares <= 0) continue
+
+    signals.push({
+      symbol,
+      action,
+      intensity,
+      impact: { hack: hackThreads, grow: growThreads },
+      currentLong: sharesLong,
+      currentShort: sharesShort,
+      maxShares,
+    })
+  }
+
+  if (signals.length === 0 && serverToSymbol.size === 0 && !hasOpenStockPositions(stock)) {
+    return { signals: [], serverToSymbol }
+  }
+
+  const signalMap = new Map(signals.map(signal => [signal.symbol, signal]))
+
+  for (const order of orders) {
+    const symbol = serverToSymbol.get(order.target.hostname)
+    if (!symbol) continue
+    const signal = signalMap.get(symbol)
+    if (!signal) continue
+
+    if (order.script === 'zombie/slave-hack.ts') {
+      order.stock = signal.action === 'short'
+    } else if (order.script === 'zombie/slave-grow.ts') {
+      order.stock = signal.action === 'long'
+    }
+  }
+
+  return { signals, serverToSymbol }
+}
+
+function executeStockTrades(ns: NS, plan: StockPlan) {
+  if (plan.signals.length === 0) return
+  const stock = ensureStockAccess(ns)
+  if (!stock) return
+
+  const shortingAvailable = (() => {
+    try {
+      return stock.has4SDataTixApi()
+    } catch {
+      return false
+    }
+  })()
+
+  for (const signal of plan.signals) {
+    const { symbol, action, impact, intensity, currentLong, currentShort, maxShares } = signal
+    if (!shortingAvailable && action === 'short') continue
+
+    let desiredShares = 0
+    if (action === 'long') {
+      const threadFactor = Math.min(1, impact.grow / STOCK_THREAD_SCALE)
+      const intensityFactor = Math.max(0.15, intensity || 0)
+      desiredShares = Math.floor(maxShares * STOCK_MAX_SHARE_FRACTION * threadFactor * intensityFactor)
+    } else if (action === 'short') {
+      const threadFactor = Math.min(1, impact.hack / STOCK_THREAD_SCALE)
+      const intensityFactor = Math.max(0.15, intensity || 0)
+      desiredShares = Math.floor(maxShares * STOCK_MAX_SHARE_FRACTION * threadFactor * intensityFactor)
+    }
+
+    desiredShares = Math.min(desiredShares, STOCK_ABSOLUTE_SHARE_LIMIT)
+    desiredShares = Math.min(desiredShares, maxShares)
+    if (desiredShares > 0 && maxShares >= STOCK_MIN_SHARES) {
+      desiredShares = Math.max(STOCK_MIN_SHARES, desiredShares)
+    }
+    if (desiredShares < 0) desiredShares = 0
+
+    let longShares = currentLong
+    let shortShares = currentShort
+
+    if (action === 'long') {
+      if (shortShares > 0) {
+        stock.sellShort(symbol, shortShares)
+        shortShares = 0
+      }
+
+      if (desiredShares === 0) {
+        if (longShares > 0) stock.sellStock(symbol, longShares)
+        continue
+      }
+
+      if (longShares > desiredShares + STOCK_MIN_SHARE_DELTA) {
+        const diff = longShares - desiredShares
+        if (diff > 0) {
+          stock.sellStock(symbol, diff)
+          longShares = desiredShares
+        }
+      } else if (desiredShares > longShares + STOCK_MIN_SHARE_DELTA) {
+        const diff = desiredShares - longShares
+        if (diff > 0) {
+          const cost = stock.getPurchaseCost(symbol, diff, 'Long')
+          const homeFunds = ns.getServerMoneyAvailable('home')
+          if (homeFunds >= STOCK_MINIMUM_FUNDS) {
+            const budget = homeFunds * STOCK_BUDGET_FRACTION
+            if (cost <= budget) {
+              stock.buyStock(symbol, diff)
+              longShares = desiredShares
+            }
+          }
+        }
+      }
+    } else if (action === 'short') {
+      if (longShares > 0) {
+        stock.sellStock(symbol, longShares)
+        longShares = 0
+      }
+
+      if (desiredShares === 0) {
+        if (shortShares > 0) stock.sellShort(symbol, shortShares)
+        continue
+      }
+
+      if (shortShares > desiredShares + STOCK_MIN_SHARE_DELTA) {
+        const diff = shortShares - desiredShares
+        if (diff > 0) {
+          stock.sellShort(symbol, diff)
+          shortShares = desiredShares
+        }
+      } else if (desiredShares > shortShares + STOCK_MIN_SHARE_DELTA) {
+        const diff = desiredShares - shortShares
+        if (diff > 0) {
+          const cost = stock.getPurchaseCost(symbol, diff, 'Short')
+          const homeFunds = ns.getServerMoneyAvailable('home')
+          if (homeFunds >= STOCK_MINIMUM_FUNDS) {
+            const budget = homeFunds * STOCK_BUDGET_FRACTION
+            if (cost <= budget) {
+              stock.buyShort(symbol, diff)
+              shortShares = desiredShares
+            }
+          }
+        }
+      }
+    } else {
+      if (longShares > 0) stock.sellStock(symbol, longShares)
+      if (shortShares > 0) stock.sellShort(symbol, shortShares)
+    }
   }
 }
 
@@ -552,10 +868,26 @@ function dispatchOrders(ns: NS, hosts: HostState[], orders: WorkOrder[]) {
       }
 
       const args: Array<string | number | boolean> = [order.target.hostname]
+      let ticket: string | undefined
+
+      if (order.stock) {
+        ticket = createTicket()
+        args.push(ticket)
+      } else if (order.intent !== undefined) {
+        args.push('')
+      }
+
       if (order.intent !== undefined) args.push(order.intent)
 
       const pid = ns.exec(order.script, host.hostname, threadsToRun, ...args)
       if (pid === 0) continue
+
+      if (ticket) {
+        queueJobOptions(ns, ticket, {
+          threads: threadsToRun,
+          stock: true,
+        })
+      }
 
       host.freeRam -= threadsToRun * scriptRam
       remainingThreads -= threadsToRun
@@ -929,6 +1261,18 @@ function buildSchedulerContext(ns: NS): SchedulerContext | null {
   }
 }
 
+function createTicket() {
+  ticketCounter = (ticketCounter + 1) % Number.MAX_SAFE_INTEGER
+  return `job-${Date.now().toString(36)}-${ticketCounter.toString(36)}`
+}
+
+function queueJobOptions(ns: NS, ticket: string, options: BasicHGWOptions) {
+  const payload = JSON.stringify({ ticket, options })
+  if (!ns.tryWritePort(WORK_ORDER_PORT, payload)) {
+    ns.writePort(WORK_ORDER_PORT, payload)
+  }
+}
+
 // --- Main Loop ---------------------------------------------------------------------
 
 export async function main(ns: NS) {
@@ -949,6 +1293,19 @@ export async function main(ns: NS) {
     }
 
     if (residualOrder) orders.push(residualOrder)
+
+    const stockPlan = evaluateStockStrategy(ns, orders)
+    if (stockPlan) {
+      const now = Date.now()
+      const needsImmediateTrade = stockPlan.signals.some(signal => {
+        if (signal.action !== 'neutral') return false
+        return (signal.currentLong > 0 || signal.currentShort > 0)
+      })
+      if (needsImmediateTrade || now - lastStockTradeTime >= STOCK_UPDATE_INTERVAL_MS) {
+        executeStockTrades(ns, stockPlan)
+        lastStockTradeTime = now
+      }
+    }
 
     dispatchOrders(ns, context.hosts, orders)
   }
