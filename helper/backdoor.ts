@@ -1,5 +1,3 @@
-import type { NS } from '../NetscriptDefinitions'
-
 export async function main(ns: NS) {
   const { parents, distances } = buildNetwork(ns)
   const playerLevel = ns.getHackingLevel()

@@ -1,5 +1,3 @@
-import type { NS } from '../NetscriptDefinitions'
-
 export async function main(ns: NS) {
   let rawPattern = normalizeArg(ns.args[0])
   if (!rawPattern) {

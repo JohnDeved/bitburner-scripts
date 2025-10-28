@@ -1,11 +1,7 @@
-const SERVER_PREFIX = 'srv-'
 const BASE_SERVER_RAM = 8
-const SERVER_NAME_PADDING = 2
 const SERVER_BUDGET_RATIO = 0.4
-const SERVER_UPGRADE_RATIO = 0.3
+const SERVER_UPGRADE_RATIO = 1
 const HACKNET_BUDGET_RATIO = 0.25
-const HOME_BUDGET_RATIO = 0.15
-const TOR_BUDGET_RATIO = 0.05
 const HASH_SPEND_THRESHOLD = 0.9
 const MAX_ACTIONS_PER_TICK = 10
 
@@ -62,8 +58,7 @@ function tryPurchaseServer(ns: NS) {
   const cost = ns.getPurchasedServerCost(ram)
   if (cost > budget) return 0
 
-  const name = generateServerName(ns)
-  const purchased = ns.purchaseServer(name, ram)
+  const purchased = ns.purchaseServer('undefined-0', ram)
   if (purchased) {
     console.log(`Purchased server ${purchased} @ ${ram}GB for ${formatMoney(cost)}`)
     return 1
@@ -190,17 +185,4 @@ function trySpendHacknetHashes(ns: NS) {
   }
 
   return spent
-}
-
-function generateServerName(ns: NS) {
-  const existing = new Set(ns.getPurchasedServers())
-  let index = 0
-
-  while (index < 10_000) {
-    const name = `${SERVER_PREFIX}${index.toString().padStart(SERVER_NAME_PADDING, '0')}`
-    if (!existing.has(name)) return name
-    index++
-  }
-
-  return `${SERVER_PREFIX}${Date.now()}`
 }
