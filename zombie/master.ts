@@ -5,10 +5,6 @@ const SCRIPT_NAMES = ['zombie/slave-hack.ts', 'zombie/slave-grow.ts', 'zombie/sl
 const DEFAULT_HOME_RAM_RESERVE = 32
 const DEFAULT_USE_HOME_AS_SLAVE = true
 
-const LOOP_DELAY_MS = 500
-const MAX_TARGETS = 12
-const MAX_THREADS_PER_ORDER = 4000
-
 const PRIMARY_PROFILE: ScheduleProfile = {
   securityTolerance: 2,
   threadMultiplier: 1,
@@ -44,8 +40,6 @@ type WorkOrder = {
   priority: number
   intent: 'prep' | 'grow' | 'hack'
 }
-
-type WorkIntent = WorkOrder['intent']
 
 type ScheduleProfile = {
   securityTolerance: number
@@ -171,7 +165,7 @@ const collectRunningThreads = (ns: NS, hostnames: string[]): RunningThreadMap =>
 }
 
 const clampThreads = (threads: number) =>
-  !Number.isFinite(threads) || threads <= 0 ? 0 : Math.max(1, Math.min(MAX_THREADS_PER_ORDER, Math.ceil(threads)))
+  !Number.isFinite(threads) || threads <= 0 ? 0 : Math.max(1, Math.min(4_000, Math.ceil(threads)))
 
 const adjustForRunning = (
   desiredThreads: number,
@@ -198,7 +192,7 @@ function getTopTargets(ns: NS, servers = deepScanServers(ns), pinnedHosts: Set<s
     .filter(server => (server.moneyMax ?? 0) > 0)
     .sort((a, b) => scoreTarget(ns, b) - scoreTarget(ns, a))
 
-  const limit = Math.max(MAX_TARGETS, pinnedHosts.size)
+  const limit = Math.max(12, pinnedHosts.size)
   const ordered = [
     ...eligible.filter(server => pinnedHosts.has(server.hostname)),
     ...eligible.filter(server => !pinnedHosts.has(server.hostname)),
@@ -209,7 +203,7 @@ function getTopTargets(ns: NS, servers = deepScanServers(ns), pinnedHosts: Set<s
 
 type OrderStep = {
   script: ScriptName
-  intent: WorkIntent
+  intent: 'prep' | 'grow' | 'hack'
   offset: number
   compute(ns: NS, server: Server, profile: ScheduleProfile): number
 }
@@ -288,16 +282,10 @@ function buildOrders(
   return orders
 }
 
-const ensureFiles = (ns: NS, host: string, script: ScriptName, sharedFiles: string[]) => {
-  const required = [script, ...sharedFiles.filter(file => ns.fileExists(file, 'home'))]
-  const missing = required.filter(file => !ns.fileExists(file, host))
-  if (missing.length > 0) ns.scp(missing, host)
-}
-
 function dispatchOrders(ns: NS, hosts: HostState[], orders: WorkOrder[]) {
   if (!orders.length || !hosts.length) return
 
-  const sharedFiles = ['zombie/slave-util.ts'].filter(file => ns.fileExists(file, 'home'))
+  const sharedFile = ns.fileExists('zombie/slave-util.ts', 'home') ? 'zombie/slave-util.ts' : null
   for (const order of [...orders].sort((a, b) => a.priority - b.priority)) {
     const scriptRam = getScriptRam(ns, order.script)
     if (scriptRam <= 0) continue
@@ -312,7 +300,9 @@ function dispatchOrders(ns: NS, hosts: HostState[], orders: WorkOrder[]) {
       if (availableThreads <= 0) continue
 
       const threadsToLaunch = Math.min(remaining, availableThreads)
-      ensureFiles(ns, host.hostname, order.script, sharedFiles)
+      const required = sharedFile ? [order.script, sharedFile] : [order.script]
+      const missing = required.filter(file => !ns.fileExists(file, host.hostname))
+      if (missing.length > 0) ns.scp(missing, host.hostname)
 
       const args: Array<string | number | boolean> = [
         order.target.hostname,
@@ -339,19 +329,18 @@ export async function main(ns: NS) {
     ['useHome', DEFAULT_USE_HOME_AS_SLAVE],
   ]) as { reserve: number; useHome: boolean; _: Array<string | number> }
 
-  const [positionalReserve, positionalHome] = flags._
-  const reserveInput = Number.isFinite(Number(positionalReserve)) ? Number(positionalReserve) : Number(flags.reserve)
-  const resolvedReserve = Number.isFinite(reserveInput) ? reserveInput : DEFAULT_HOME_RAM_RESERVE
-  homeRamReserve = Math.max(0, Math.floor(resolvedReserve))
+  const reserveInput = Number(flags._[0] ?? flags.reserve)
+  homeRamReserve = Number.isFinite(reserveInput) ? Math.max(0, Math.floor(reserveInput)) : DEFAULT_HOME_RAM_RESERVE
 
-  useHomeAsSlave = typeof positionalHome === 'boolean'
-    ? positionalHome
+  const homeArg = flags._[1]
+  useHomeAsSlave = typeof homeArg === 'boolean'
+    ? homeArg
     : typeof flags.useHome === 'boolean'
       ? flags.useHome
       : DEFAULT_USE_HOME_AS_SLAVE
 
   while (true) {
-    await ns.sleep(LOOP_DELAY_MS)
+  await ns.sleep(500)
 
     const scanned = deepScanServers(ns)
     const hosts = getHostStates(ns, findAllAvailableSlaveServers(ns, scanned))
