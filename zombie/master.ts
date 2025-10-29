@@ -1,60 +1,74 @@
+import type { NS, Server } from '../NetscriptDefinitions'
+
 const SCRIPT_NAMES = ['zombie/slave-hack.ts', 'zombie/slave-grow.ts', 'zombie/slave-weak.ts'] as const
-const SHARED_SLAVE_FILES = ['zombie/slave-util.ts'] as const
 
 const DEFAULT_HOME_RAM_RESERVE = 32
 const DEFAULT_USE_HOME_AS_SLAVE = true
 
 const LOOP_DELAY_MS = 500
 const MAX_TARGETS = 12
-const SECURITY_TOLERANCE = 2
-const MONEY_TARGET_RATIO = 0.95
-const MONEY_READY_RATIO = 0.9
-const HACK_FRACTION = 0.1
 const MAX_THREADS_PER_ORDER = 4000
-const BACKFILL_THREAD_MULTIPLIER = 2
-const BACKFILL_PRIORITY_BASE = 1_000
-const STOCK_PRIORITY_BASE = -10_000
+
+const PRIMARY_PROFILE: ScheduleProfile = {
+  securityTolerance: 2,
+  threadMultiplier: 1,
+  minHackThreads: 0,
+  readyRatio: 0.9,
+  priorityBase: index => index * 10,
+}
+
+const BACKFILL_PROFILE: ScheduleProfile = {
+  securityTolerance: 1,
+  threadMultiplier: 2,
+  minHackThreads: 1,
+  priorityBase: index => 1_000 + index * 3,
+}
 
 let useHomeAsSlave = DEFAULT_USE_HOME_AS_SLAVE
 let homeRamReserve = DEFAULT_HOME_RAM_RESERVE
 
 type ScriptName = typeof SCRIPT_NAMES[number]
-
 type RunningThreadMap = Map<ScriptName, Map<string, number>>
 
-interface HostState {
+type HostState = {
   hostname: string
   freeRam: number
   maxRam: number
   cpuCores: number
 }
 
-interface WorkOrder {
+type WorkOrder = {
   script: ScriptName
   target: Server
   threads: number
   priority: number
   intent: 'prep' | 'grow' | 'hack'
-  stock: boolean
+}
+
+type WorkIntent = WorkOrder['intent']
+
+type ScheduleProfile = {
+  securityTolerance: number
+  threadMultiplier: number
+  minHackThreads: number
+  readyRatio?: number
+  priorityBase(index: number): number
 }
 
 const scriptRamCache = new Map<ScriptName, number>()
 
-function getScriptRam(ns: NS, script: ScriptName) {
-  if (!scriptRamCache.has(script)) {
-    scriptRamCache.set(script, ns.getScriptRam(script, 'home'))
-  }
+const getScriptRam = (ns: NS, script: ScriptName) => {
+  if (!scriptRamCache.has(script)) scriptRamCache.set(script, ns.getScriptRam(script, 'home'))
   return scriptRamCache.get(script) ?? 0
 }
 
-function getMinimumScriptRam(ns: NS) {
-  return Math.min(
+const getMinimumScriptRam = (ns: NS) =>
+  Math.min(
     ...SCRIPT_NAMES.map(script => {
       const ram = getScriptRam(ns, script)
       return ram === 0 ? Infinity : ram
     }),
   )
-}
 
 export function deepScan(ns: NS) {
   const scanned = new Set<string>()
@@ -78,37 +92,32 @@ export function deepScanServers(ns: NS) {
 }
 
 export function ensureOpenPorts(ns: NS, server: Server) {
-  const programs: Array<{ file: string; action: () => void }> = [
-    { file: 'BruteSSH.exe', action: () => ns.brutessh(server.hostname) },
-    { file: 'FTPCrack.exe', action: () => ns.ftpcrack(server.hostname) },
-    { file: 'relaySMTP.exe', action: () => ns.relaysmtp(server.hostname) },
-    { file: 'HTTPWorm.exe', action: () => ns.httpworm(server.hostname) },
-    { file: 'SQLInject.exe', action: () => ns.sqlinject(server.hostname) },
+  const hackingPrograms: Array<[string, (ns: NS, host: string) => void]> = [
+    ['BruteSSH.exe', (api, host) => api.brutessh(host)],
+    ['FTPCrack.exe', (api, host) => api.ftpcrack(host)],
+    ['relaySMTP.exe', (api, host) => api.relaysmtp(host)],
+    ['HTTPWorm.exe', (api, host) => api.httpworm(host)],
+    ['SQLInject.exe', (api, host) => api.sqlinject(host)],
   ]
 
-  for (const program of programs) {
-    if (!ns.fileExists(program.file, 'home')) continue
+  for (const [file, action] of hackingPrograms) {
+    if (!ns.fileExists(file, 'home')) continue
     try {
-      program.action()
+      action(ns, server.hostname)
     } catch {
       // Ignore missing program errors on non-home servers.
     }
   }
-
   return ns.getServer(server.hostname).openPortCount ?? 0
 }
-
 export function ensureAdmin(ns: NS, server: Server) {
   if (server.hasAdminRights) return true
-
-  const openPorts = ensureOpenPorts(ns, server)
-  const refreshedServer = ns.getServer(server.hostname)
-
-  if (openPorts >= (refreshedServer.numOpenPortsRequired ?? server.numOpenPortsRequired ?? 0)) {
+  const refreshed = ns.getServer(server.hostname)
+  const required = refreshed.numOpenPortsRequired ?? server.numOpenPortsRequired ?? 0
+  if (ensureOpenPorts(ns, refreshed) >= required) {
     ns.nuke(server.hostname)
     return ns.getServer(server.hostname).hasAdminRights
   }
-
   return false
 }
 
@@ -118,410 +127,202 @@ export function findAllAvailableSlaveServers(ns: NS, servers = deepScanServers(n
   purchased.forEach(hostname => hostnames.add(hostname))
   if (useHomeAsSlave) hostnames.add('home')
 
-  const usableHosts: Server[] = []
-  for (const hostname of hostnames) {
-    if (hostname === 'home' && !useHomeAsSlave) continue
-
-    const server = ns.getServer(hostname)
-    if (!ensureAdmin(ns, server)) continue
-
-    const refreshed = ns.getServer(hostname)
-    const reserve = hostname === 'home' ? homeRamReserve : 0
-    const freeRam = Math.max(0, refreshed.maxRam - refreshed.ramUsed - reserve)
-    if (freeRam < 1) continue
-
-    usableHosts.push(refreshed)
-  }
-
-  return usableHosts.sort((a, b) => {
-    if ((b.maxRam ?? 0) !== (a.maxRam ?? 0)) return (b.maxRam ?? 0) - (a.maxRam ?? 0)
-    return (b.cpuCores ?? 1) - (a.cpuCores ?? 1)
-  })
+  return [...hostnames]
+    .flatMap(hostname => {
+      if (!useHomeAsSlave && hostname === 'home') return []
+      const server = ns.getServer(hostname)
+      if (!ensureAdmin(ns, server)) return []
+      const refreshed = ns.getServer(hostname)
+      const reserve = refreshed.hostname === 'home' ? homeRamReserve : 0
+      const freeRam = Math.max(0, refreshed.maxRam - refreshed.ramUsed - reserve)
+      return freeRam < 1 ? [] : [refreshed]
+    })
+    .sort((a, b) => (b.maxRam ?? 0) - (a.maxRam ?? 0) || (b.cpuCores ?? 1) - (a.cpuCores ?? 1))
 }
 
 function getHostStates(ns: NS, servers: Server[]) {
   const minimumScriptRam = getMinimumScriptRam(ns)
   if (!Number.isFinite(minimumScriptRam)) return []
 
-  const states: HostState[] = []
-  for (const server of servers) {
-    const refreshed = ns.getServer(server.hostname)
-    const reserve = refreshed.hostname === 'home' ? homeRamReserve : 0
-    const freeRam = Math.max(0, refreshed.maxRam - refreshed.ramUsed - reserve)
-    if (freeRam < minimumScriptRam) continue
-
-    states.push({
-      hostname: refreshed.hostname,
-      freeRam,
-      maxRam: refreshed.maxRam,
-      cpuCores: refreshed.cpuCores ?? 1,
+  return servers
+    .map(server => ns.getServer(server.hostname))
+    .flatMap(server => {
+      const reserve = server.hostname === 'home' ? homeRamReserve : 0
+      const freeRam = Math.max(0, server.maxRam - server.ramUsed - reserve)
+      if (freeRam < minimumScriptRam) return []
+      return [{ hostname: server.hostname, freeRam, maxRam: server.maxRam, cpuCores: server.cpuCores ?? 1 }]
     })
-  }
-
-  return states.sort((a, b) => {
-    if (b.freeRam !== a.freeRam) return b.freeRam - a.freeRam
-    return b.cpuCores - a.cpuCores
-  })
+    .sort((a, b) => (b.freeRam !== a.freeRam ? b.freeRam - a.freeRam : b.cpuCores - a.cpuCores))
 }
 
-function collectRunningThreads(ns: NS, hostnames: string[]): RunningThreadMap {
+const collectRunningThreads = (ns: NS, hostnames: string[]): RunningThreadMap => {
   const totals: RunningThreadMap = new Map()
-
   for (const hostname of hostnames) {
-    const processes = ns.ps(hostname)
-    for (const process of processes) {
-      if (!SCRIPT_NAMES.includes(process.filename as ScriptName)) continue
-      const target = process.args[0]
-      if (typeof target !== 'string') continue
-
+    for (const process of ns.ps(hostname)) {
       const script = process.filename as ScriptName
-      if (!totals.has(script)) totals.set(script, new Map())
-      const scriptTotals = totals.get(script)!
+      const target = process.args[0]
+      if (!SCRIPT_NAMES.includes(script) || typeof target !== 'string') continue
+      const scriptTotals = totals.get(script) ?? new Map<string, number>()
       scriptTotals.set(target, (scriptTotals.get(target) ?? 0) + process.threads)
+      totals.set(script, scriptTotals)
     }
   }
-
   return totals
 }
 
-function getRunningThreads(running: RunningThreadMap, script: ScriptName, target: string) {
-  return running.get(script)?.get(target) ?? 0
-}
+const clampThreads = (threads: number) =>
+  !Number.isFinite(threads) || threads <= 0 ? 0 : Math.max(1, Math.min(MAX_THREADS_PER_ORDER, Math.ceil(threads)))
 
-function mapServersByOrganization(ns: NS, servers: Server[]) {
-  const map = new Map<string, Server>()
-  for (const server of servers) {
-    const refreshed = ns.getServer(server.hostname)
-    const org = refreshed.organizationName
-    if (!org) continue
-    const key = org.toLowerCase()
-    if (!map.has(key)) map.set(key, refreshed)
-  }
-  return map
-}
+const adjustForRunning = (
+  desiredThreads: number,
+  running: RunningThreadMap | undefined,
+  script: ScriptName,
+  target: string,
+) => Math.max(0, desiredThreads - (running?.get(script)?.get(target) ?? 0))
 
-function getLongStockServers(ns: NS, servers: Server[]) {
-  if (!ns.stock.hasWSEAccount() || !ns.stock.hasTIXAPIAccess()) return []
-
-  let symbols: string[] = []
-  try {
-    symbols = ns.stock.getSymbols()
-  } catch {
-    return []
-  }
-  if (!Array.isArray(symbols) || symbols.length === 0) return []
-
-  const orgMap = mapServersByOrganization(ns, servers)
-  const longTargets: Server[] = []
-  const seenHosts = new Set<string>()
-
-  for (const sym of symbols) {
-    let longShares = 0
-    try {
-      ;[longShares] = ns.stock.getPosition(sym)
-    } catch {
-      continue
-    }
-    if (longShares <= 0) continue
-
-    let organization = ''
-    try {
-      organization = ns.stock.getOrganization(sym)
-    } catch {
-      continue
-    }
-    const key = organization.toLowerCase()
-    const server = orgMap.get(key)
-    if (!server) continue
-    if (seenHosts.has(server.hostname)) continue
-    if ((server.requiredHackingSkill ?? 0) > ns.getHackingLevel()) continue
-    if (!ensureAdmin(ns, server)) continue
-
-    const refreshed = ns.getServer(server.hostname)
-    if ((refreshed.moneyMax ?? 0) <= 0) continue
-
-    longTargets.push(refreshed)
-    seenHosts.add(refreshed.hostname)
-  }
-
-  return longTargets
-}
-
-function buildStockGrowOrders(ns: NS, targets: Server[], running: RunningThreadMap): WorkOrder[] {
-  const orders: WorkOrder[] = []
-
-  targets.forEach((targetServer, index) => {
-    const target = ns.getServer(targetServer.hostname)
-    const moneyMax = target.moneyMax ?? 0
-    if (moneyMax <= 0) return
-
-    const moneyAvailable = target.moneyAvailable ?? 0
-    const growthFactor =
-      moneyAvailable > 0 && moneyAvailable < moneyMax
-        ? Math.max(1.01, moneyMax / Math.max(1, moneyAvailable))
-        : 1.01
-
-    let analyzed = ns.growthAnalyze(target.hostname, growthFactor)
-    if (!Number.isFinite(analyzed) || analyzed <= 0) {
-      analyzed = ns.growthAnalyze(target.hostname, 1.05)
-    }
-    if (!Number.isFinite(analyzed) || analyzed <= 0) {
-      analyzed = 1
-    }
-
-    const desiredThreads = Math.max(1, Math.min(MAX_THREADS_PER_ORDER, Math.ceil(analyzed)))
-
-    const runningThreads = getRunningThreads(running, 'zombie/slave-grow.ts', target.hostname)
-    const missingThreads = Math.max(0, desiredThreads - runningThreads)
-    if (missingThreads <= 0) return
-
-    orders.push({
-      script: 'zombie/slave-grow.ts',
-      target,
-      threads: Math.max(1, Math.min(MAX_THREADS_PER_ORDER, missingThreads)),
-      priority: STOCK_PRIORITY_BASE + index,
-      intent: 'grow',
-      stock: true,
-    })
-  })
-
-  return orders
-}
-
-function scoreTarget(ns: NS, server: Server) {
+const scoreTarget = (ns: NS, server: Server) => {
   const moneyMax = server.moneyMax ?? 0
   if (moneyMax <= 0) return 0
   const chance = ns.hackAnalyzeChance(server.hostname)
   const hackTime = ns.getHackTime(server.hostname)
-  if (!Number.isFinite(chance) || !Number.isFinite(hackTime) || hackTime <= 0) return 0
-  return (moneyMax * chance) / hackTime
+  return !Number.isFinite(chance) || !Number.isFinite(hackTime) || hackTime <= 0
+    ? 0
+    : (moneyMax * chance) / hackTime
 }
 
-function getTopTargets(ns: NS, servers = deepScanServers(ns), pinnedHosts: Set<string> = new Set<string>()) {
+function getTopTargets(ns: NS, servers = deepScanServers(ns), pinnedHosts: Set<string> = new Set()) {
   const eligible = servers
     .filter(server => ensureAdmin(ns, server))
     .map(server => ns.getServer(server.hostname))
     .filter(server => (server.requiredHackingSkill ?? 0) <= ns.getHackingLevel())
     .filter(server => (server.moneyMax ?? 0) > 0)
-
-  eligible.sort((a, b) => scoreTarget(ns, b) - scoreTarget(ns, a))
-
-  const result: Server[] = []
-  const seen = new Set<string>()
-
-  for (const pinned of pinnedHosts) {
-    const match = eligible.find(server => server.hostname === pinned)
-    if (!match) continue
-    if (seen.has(match.hostname)) continue
-    result.push(ns.getServer(match.hostname))
-    seen.add(match.hostname)
-  }
+    .sort((a, b) => scoreTarget(ns, b) - scoreTarget(ns, a))
 
   const limit = Math.max(MAX_TARGETS, pinnedHosts.size)
-  for (const server of eligible) {
-    if (seen.has(server.hostname)) continue
-    result.push(ns.getServer(server.hostname))
-    seen.add(server.hostname)
-    if (result.length >= limit) break
-  }
+  const ordered = [
+    ...eligible.filter(server => pinnedHosts.has(server.hostname)),
+    ...eligible.filter(server => !pinnedHosts.has(server.hostname)),
+  ]
 
-  return result
+  return ordered.slice(0, limit).map(server => ns.getServer(server.hostname))
 }
 
-function buildWorkOrders(ns: NS, targets: Server[], running: RunningThreadMap, stockHosts: Set<string>): WorkOrder[] {
-  const orders: WorkOrder[] = []
+type OrderStep = {
+  script: ScriptName
+  intent: WorkIntent
+  offset: number
+  compute(ns: NS, server: Server, profile: ScheduleProfile): number
+}
 
-  for (let index = 0; index < targets.length; index++) {
-    const target = ns.getServer(targets[index].hostname)
-    const isStockTarget = stockHosts.has(target.hostname)
-    const basePriority = index * 10
-
-    const minSecurity = target.minDifficulty ?? 0
-    const currentSecurity = target.hackDifficulty ?? minSecurity
-    const securityGoal = minSecurity + SECURITY_TOLERANCE
-
-    if (currentSecurity > securityGoal) {
+const ORDER_STEPS: OrderStep[] = [
+  {
+    script: 'zombie/slave-weak.ts',
+    intent: 'prep',
+    offset: 0,
+    compute: (ns, server, profile) => {
+      const minSecurity = server.minDifficulty ?? 0
+      const deficit = (server.hackDifficulty ?? minSecurity) - (minSecurity + profile.securityTolerance)
       const weakenPerThread = ns.weakenAnalyze(1)
-      if (weakenPerThread > 0) {
-        const desiredThreads = Math.ceil((currentSecurity - securityGoal) / weakenPerThread)
-        const runningThreads = getRunningThreads(running, 'zombie/slave-weak.ts', target.hostname)
-        const missingThreads = Math.max(0, Math.min(MAX_THREADS_PER_ORDER, desiredThreads - runningThreads))
-        if (missingThreads > 0) {
-          orders.push({
-            script: 'zombie/slave-weak.ts',
-            target,
-            threads: missingThreads,
-            priority: isStockTarget ? STOCK_PRIORITY_BASE - 5 + index : basePriority,
-            intent: 'prep',
-            stock: isStockTarget,
-          })
-          continue
-        }
-      }
-    }
+      return deficit <= 0 || weakenPerThread <= 0 ? 0 : (deficit / weakenPerThread) * profile.threadMultiplier
+    },
+  },
+  {
+    script: 'zombie/slave-grow.ts',
+    intent: 'grow',
+    offset: 1,
+    compute: (ns, server, profile) => {
+      const moneyMax = server.moneyMax ?? 0
+      if (moneyMax <= 0) return 0
+      const currentMoney = server.moneyAvailable ?? 0
+      const targetMoney = Math.max(1, moneyMax * 0.95)
+      if (currentMoney >= targetMoney) return 0
+      const growthFactor = Math.max(1.01, targetMoney / Math.max(1, currentMoney))
+      let analyzed = ns.growthAnalyze(server.hostname, growthFactor)
+      if (!Number.isFinite(analyzed) || analyzed <= 0) analyzed = ns.growthAnalyze(server.hostname, 1.05)
+      return !Number.isFinite(analyzed) || analyzed <= 0 ? 0 : analyzed * profile.threadMultiplier
+    },
+  },
+  {
+    script: 'zombie/slave-hack.ts',
+    intent: 'hack',
+    offset: 2,
+    compute: (ns, server, profile) => {
+      const moneyMax = server.moneyMax ?? 0
+      const moneyAvailable = server.moneyAvailable ?? 0
+      if (moneyMax <= 0 || moneyAvailable <= 0) return 0
+      if (profile.readyRatio !== undefined && moneyAvailable < moneyMax * profile.readyRatio) return 0
+      const hackAmount = moneyAvailable * 0.1
+      const analyzed = ns.hackAnalyzeThreads(server.hostname, hackAmount)
+      if (!Number.isFinite(analyzed)) return 0
+      const base = Math.max(0, Math.floor(analyzed)) * profile.threadMultiplier
+      return Math.max(base, profile.minHackThreads)
+    },
+  },
+]
 
-    if (isStockTarget) continue
-
-    const moneyMax = target.moneyMax ?? 0
-    const moneyAvailable = target.moneyAvailable ?? 0
-    if (moneyMax <= 0) continue
-
-    const moneyTarget = moneyMax * MONEY_TARGET_RATIO
-    if (moneyAvailable < moneyTarget) {
-      const growFactor = Math.max(1.01, moneyTarget / Math.max(1, moneyAvailable))
-      let growThreads = Math.ceil(ns.growthAnalyze(target.hostname, growFactor))
-      if (!Number.isFinite(growThreads)) growThreads = MAX_THREADS_PER_ORDER
-      growThreads = Math.max(1, Math.min(MAX_THREADS_PER_ORDER, growThreads))
-      const runningGrow = getRunningThreads(running, 'zombie/slave-grow.ts', target.hostname)
-      const missingGrow = Math.max(0, growThreads - runningGrow)
-      if (missingGrow > 0) {
-        orders.push({
-          script: 'zombie/slave-grow.ts',
-          target,
-          threads: missingGrow,
-          priority: basePriority + 1,
-          intent: 'grow',
-          stock: true,
-        })
-      }
-      continue
-    }
-
-    const readyThreshold = moneyMax * MONEY_READY_RATIO
-    if (moneyAvailable < readyThreshold) continue
-
-    const hackAmount = moneyAvailable * HACK_FRACTION
-    let hackThreads = Math.floor(ns.hackAnalyzeThreads(target.hostname, hackAmount))
-    if (!Number.isFinite(hackThreads)) hackThreads = 0
-    hackThreads = Math.max(0, Math.min(MAX_THREADS_PER_ORDER, hackThreads))
-    if (hackThreads <= 0) continue
-
-    const runningHack = getRunningThreads(running, 'zombie/slave-hack.ts', target.hostname)
-    const missingHack = Math.max(0, hackThreads - runningHack)
-    if (missingHack > 0) {
+function buildOrders(
+  ns: NS,
+  targets: Server[],
+  running: RunningThreadMap | undefined,
+  profile: ScheduleProfile,
+): WorkOrder[] {
+  const orders: WorkOrder[] = []
+  targets.forEach((target, index) => {
+    const server = ns.getServer(target.hostname)
+    const base = profile.priorityBase(index)
+    for (const step of ORDER_STEPS) {
+      const desired = clampThreads(step.compute(ns, server, profile))
+      if (!desired) continue
+      const threads = adjustForRunning(desired, running, step.script, server.hostname)
+      if (!threads) continue
       orders.push({
-        script: 'zombie/slave-hack.ts',
-        target,
-        threads: missingHack,
-        priority: basePriority + 2,
-        intent: 'hack',
-        stock: false,
+        script: step.script,
+        target: server,
+        threads,
+        priority: base + step.offset,
+        intent: step.intent,
       })
+      break
     }
-  }
-
+  })
   return orders
 }
 
-function buildBackfillOrders(ns: NS, targets: Server[], stockHosts: Set<string>): WorkOrder[] {
-  const orders: WorkOrder[] = []
-
-  for (let index = 0; index < targets.length; index++) {
-    const target = ns.getServer(targets[index].hostname)
-    const isStockTarget = stockHosts.has(target.hostname)
-    const minSecurity = target.minDifficulty ?? 0
-    const currentSecurity = target.hackDifficulty ?? minSecurity
-    const moneyMax = target.moneyMax ?? 0
-    const moneyAvailable = target.moneyAvailable ?? 0
-
-    if (currentSecurity > minSecurity + SECURITY_TOLERANCE / 2) {
-      const weakenPerThread = ns.weakenAnalyze(1)
-      if (weakenPerThread > 0) {
-        let weakenThreads = Math.ceil((currentSecurity - (minSecurity + SECURITY_TOLERANCE / 2)) / weakenPerThread)
-        weakenThreads = Math.max(1, Math.min(MAX_THREADS_PER_ORDER, Math.ceil(weakenThreads * BACKFILL_THREAD_MULTIPLIER)))
-        orders.push({
-          script: 'zombie/slave-weak.ts',
-          target,
-          threads: weakenThreads,
-          priority: isStockTarget ? STOCK_PRIORITY_BASE - 5 + index : BACKFILL_PRIORITY_BASE + index * 3,
-          intent: 'prep',
-          stock: isStockTarget,
-        })
-        continue
-      }
-    }
-
-    if (isStockTarget) continue
-
-    if (moneyMax > 0 && moneyAvailable < moneyMax * MONEY_TARGET_RATIO) {
-      const growFactor = Math.max(1.01, moneyMax * MONEY_TARGET_RATIO / Math.max(1, moneyAvailable))
-      let growThreads = Math.ceil(ns.growthAnalyze(target.hostname, growFactor))
-      if (!Number.isFinite(growThreads)) growThreads = MAX_THREADS_PER_ORDER
-      growThreads = Math.max(1, Math.min(MAX_THREADS_PER_ORDER, Math.ceil(growThreads * BACKFILL_THREAD_MULTIPLIER)))
-      orders.push({
-        script: 'zombie/slave-grow.ts',
-        target,
-        threads: growThreads,
-        priority: BACKFILL_PRIORITY_BASE + index * 3 + 1,
-        intent: 'grow',
-        stock: false,
-      })
-      continue
-    }
-
-    if (moneyMax > 0 && moneyAvailable > 0) {
-      const hackAmount = moneyAvailable * HACK_FRACTION
-      let hackThreads = Math.floor(ns.hackAnalyzeThreads(target.hostname, hackAmount))
-      if (!Number.isFinite(hackThreads)) hackThreads = 0
-      hackThreads = Math.max(1, Math.min(MAX_THREADS_PER_ORDER, Math.max(1, Math.ceil(hackThreads * BACKFILL_THREAD_MULTIPLIER))))
-      orders.push({
-        script: 'zombie/slave-hack.ts',
-        target,
-        threads: hackThreads,
-        priority: BACKFILL_PRIORITY_BASE + index * 3 + 2,
-        intent: 'hack',
-        stock: false,
-      })
-    }
-  }
-
-  return orders
-}
-
-function ensureFiles(ns: NS, host: string, script: ScriptName, sharedFiles: string[]) {
-  const filesToCopy: string[] = []
-  if (!ns.fileExists(script, host)) filesToCopy.push(script)
-  for (const file of sharedFiles) {
-    if (ns.fileExists(file, 'home') && !ns.fileExists(file, host)) filesToCopy.push(file)
-  }
-  if (filesToCopy.length > 0) ns.scp(filesToCopy, host)
+const ensureFiles = (ns: NS, host: string, script: ScriptName, sharedFiles: string[]) => {
+  const required = [script, ...sharedFiles.filter(file => ns.fileExists(file, 'home'))]
+  const missing = required.filter(file => !ns.fileExists(file, host))
+  if (missing.length > 0) ns.scp(missing, host)
 }
 
 function dispatchOrders(ns: NS, hosts: HostState[], orders: WorkOrder[]) {
-  if (orders.length === 0 || hosts.length === 0) return
+  if (!orders.length || !hosts.length) return
 
-  const sharedFiles = SHARED_SLAVE_FILES.filter(file => ns.fileExists(file, 'home'))
-  const sortedOrders = [...orders].sort((a, b) => a.priority - b.priority)
-
-  for (const order of sortedOrders) {
+  const sharedFiles = ['zombie/slave-util.ts'].filter(file => ns.fileExists(file, 'home'))
+  for (const order of [...orders].sort((a, b) => a.priority - b.priority)) {
     const scriptRam = getScriptRam(ns, order.script)
     if (scriptRam <= 0) continue
 
-    let remaining = order.threads
-    if (remaining <= 0) continue
+    let remaining = Math.max(0, order.threads)
+    if (remaining === 0) continue
 
     for (const host of hosts) {
       if (remaining <= 0) break
-      if (host.freeRam < scriptRam) continue
 
       const availableThreads = Math.floor(host.freeRam / scriptRam)
       if (availableThreads <= 0) continue
 
       const threadsToLaunch = Math.min(remaining, availableThreads)
-      if (threadsToLaunch <= 0) continue
-
       ensureFiles(ns, host.hostname, order.script, sharedFiles)
 
       const args: Array<string | number | boolean> = [
         order.target.hostname,
-        order.stock,
+        false,
         order.intent,
         threadsToLaunch,
         host.hostname,
       ]
 
-      const pid = ns.exec(order.script, host.hostname, threadsToLaunch, ...args)
-      if (pid === 0) continue
+      if (ns.exec(order.script, host.hostname, threadsToLaunch, ...args) === 0) continue
 
       host.freeRam -= threadsToLaunch * scriptRam
       remaining -= threadsToLaunch
@@ -538,63 +339,48 @@ export async function main(ns: NS) {
     ['useHome', DEFAULT_USE_HOME_AS_SLAVE],
   ]) as { reserve: number; useHome: boolean; _: Array<string | number> }
 
-  let requestedReserve = Number(flags.reserve)
-  if (!Number.isFinite(requestedReserve)) requestedReserve = DEFAULT_HOME_RAM_RESERVE
-  homeRamReserve = Math.max(0, Math.floor(requestedReserve))
+  const [positionalReserve, positionalHome] = flags._
+  const reserveInput = Number.isFinite(Number(positionalReserve)) ? Number(positionalReserve) : Number(flags.reserve)
+  const resolvedReserve = Number.isFinite(reserveInput) ? reserveInput : DEFAULT_HOME_RAM_RESERVE
+  homeRamReserve = Math.max(0, Math.floor(resolvedReserve))
 
-  useHomeAsSlave = typeof flags.useHome === 'boolean' ? flags.useHome : DEFAULT_USE_HOME_AS_SLAVE
-  if (flags._.length > 0) {
-    const positionalReserve = Number(flags._[0])
-    if (Number.isFinite(positionalReserve)) homeRamReserve = Math.max(0, Math.floor(positionalReserve))
-  }
-  if (flags._.length > 1) {
-    const positionalHome = flags._[1]
-    if (typeof positionalHome === 'boolean') useHomeAsSlave = positionalHome
-  }
+  useHomeAsSlave = typeof positionalHome === 'boolean'
+    ? positionalHome
+    : typeof flags.useHome === 'boolean'
+      ? flags.useHome
+      : DEFAULT_USE_HOME_AS_SLAVE
 
   while (true) {
     await ns.sleep(LOOP_DELAY_MS)
 
-    const scannedServers = deepScanServers(ns)
-    const hostServers = findAllAvailableSlaveServers(ns, scannedServers)
-    const hosts = getHostStates(ns, hostServers)
-    if (hosts.length === 0) {
-      continue
-    }
+    const scanned = deepScanServers(ns)
+    const hosts = getHostStates(ns, findAllAvailableSlaveServers(ns, scanned))
+    if (!hosts.length) continue
 
-    const hostnames = hosts.map(host => host.hostname)
-    const running = collectRunningThreads(ns, hostnames)
-    const stockTargets = getLongStockServers(ns, scannedServers)
-    const stockHostSet = new Set(stockTargets.map(server => server.hostname))
-    const targets = getTopTargets(ns, scannedServers, stockHostSet)
-    if (targets.length === 0) {
+    const targets = getTopTargets(ns, scanned)
+    if (!targets.length) {
       ns.print('No eligible targets found.')
       continue
     }
 
-    const stockOrders = buildStockGrowOrders(ns, stockTargets, running)
-    const primaryOrders = buildWorkOrders(ns, targets, running, stockHostSet)
-
-    const orders = [...stockOrders, ...primaryOrders]
-    dispatchOrders(ns, hosts, orders)
-
-    runBackfill(ns, hosts, targets, stockHostSet)
+    const running = collectRunningThreads(ns, hosts.map(host => host.hostname))
+    dispatchOrders(ns, hosts, buildOrders(ns, targets, running, PRIMARY_PROFILE))
+    runBackfill(ns, hosts, targets)
   }
 }
 
-function runBackfill(ns: NS, hosts: HostState[], targets: Server[], stockHosts: Set<string>) {
-  if (hosts.length === 0 || targets.length === 0) return
-
+function runBackfill(ns: NS, hosts: HostState[], targets: Server[]) {
   const minimumScriptRam = getMinimumScriptRam(ns)
-  if (!Number.isFinite(minimumScriptRam)) return
+  if (!hosts.length || !targets.length || !Number.isFinite(minimumScriptRam)) return
 
+  let previousFree = hosts.reduce((sum, host) => sum + host.freeRam, 0)
   while (hosts.some(host => host.freeRam >= minimumScriptRam)) {
-    const extraOrders = buildBackfillOrders(ns, targets, stockHosts)
-    if (extraOrders.length === 0) break
+    const extraOrders = buildOrders(ns, targets, undefined, BACKFILL_PROFILE)
+    if (!extraOrders.length) break
 
-    const freeBefore = hosts.reduce((sum, host) => sum + host.freeRam, 0)
     dispatchOrders(ns, hosts, extraOrders)
-    const freeAfter = hosts.reduce((sum, host) => sum + host.freeRam, 0)
-    if (freeAfter >= freeBefore) break
+    const currentFree = hosts.reduce((sum, host) => sum + host.freeRam, 0)
+    if (currentFree >= previousFree) break
+    previousFree = currentFree
   }
 }
