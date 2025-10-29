@@ -201,7 +201,7 @@ function mapServersByOrganization(ns: NS, servers: Server[]) {
 }
 
 function getLongStockServers(ns: NS, servers: Server[]) {
-  if (!ns.stock?.hasWseAccount?.() || !ns.stock?.hasTixApiAccess?.()) return []
+  if (!ns.stock.hasWSEAccount() || !ns.stock.hasTIXAPIAccess()) return []
 
   let symbols: string[] = []
   try {
@@ -381,7 +381,7 @@ function buildWorkOrders(ns: NS, targets: Server[], running: RunningThreadMap, s
           threads: missingGrow,
           priority: basePriority + 1,
           intent: 'grow',
-          stock: false,
+          stock: true,
         })
       }
       continue
@@ -530,6 +530,7 @@ function dispatchOrders(ns: NS, hosts: HostState[], orders: WorkOrder[]) {
 }
 
 export async function main(ns: NS) {
+  ns.ui.openTail()
   ns.disableLog('ALL')
 
   const flags = ns.flags([
@@ -573,6 +574,7 @@ export async function main(ns: NS) {
 
     const stockOrders = buildStockGrowOrders(ns, stockTargets, running)
     const primaryOrders = buildWorkOrders(ns, targets, running, stockHostSet)
+
     const orders = [...stockOrders, ...primaryOrders]
     dispatchOrders(ns, hosts, orders)
 

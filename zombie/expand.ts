@@ -1,21 +1,18 @@
-const BASE_SERVER_RAM = 8
-const SERVER_BUDGET_RATIO = 0.4
-const SERVER_UPGRADE_RATIO = 1
-const HACKNET_BUDGET_RATIO = 0.25
-const HASH_SPEND_THRESHOLD = 0.9
-const MAX_ACTIONS_PER_TICK = 10
+import type { NS } from '../NetscriptDefinitions'
 
-const PROGRAM_SHOPPING_LIST = [
-  'BruteSSH.exe',
-  'FTPCrack.exe',
-  'relaySMTP.exe',
-  'HTTPWorm.exe',
-  'SQLInject.exe',
-  'ServerProfiler.exe',
-  'DeepscanV1.exe',
-  'DeepscanV2.exe',
-  'AutoLink.exe',
-] as const
+const HOME_SERVER = 'home' as const
+
+const CONFIG = {
+  baseServerRam: 8,
+  purchaseBudgetRatio: 0.4,
+  upgradeBudgetRatio: 1,
+  maxActionsPerTick: 10,
+  sleepMs: {
+    idle: 2000,
+    active: 200,
+  },
+  serverPrefix: 'srv-',
+} as const
 
 const compactMoneyFormatter = new Intl.NumberFormat('en-US', {
   notation: 'compact',
@@ -27,63 +24,70 @@ function formatMoney(amount: number) {
   return `$${compactMoneyFormatter.format(amount)}`
 }
 
+// Continuously purchases new servers and upgrades existing ones within the configured budgets.
 export async function main(ns: NS) {
   while (true) {
-    let actions = 0
-    actions += tryPurchaseServer(ns)
-    actions += tryUpgradeServers(ns)
-    actions += tryExpandHacknet(ns)
-    actions += trySpendHacknetHashes(ns)
-
-    if (actions === 0) {
-      await ns.sleep(2000)
-    } else {
-      await ns.sleep(200)
-    }
+    const actions = tryPurchaseServer(ns) + tryUpgradeServers(ns)
+    await ns.sleep(actions === 0 ? CONFIG.sleepMs.idle : CONFIG.sleepMs.active)
   }
 }
 
 function tryPurchaseServer(ns: NS) {
-  if (ns.getPurchasedServerLimit() <= ns.getPurchasedServers().length) return 0
+  if (ns.getPurchasedServers().length >= ns.getPurchasedServerLimit()) return 0
 
-  const available = ns.getServerMoneyAvailable('home')
-  const budget = available * SERVER_BUDGET_RATIO
+  const plan = createPurchasePlan(ns)
+  if (!plan) return 0
+
+  const serverName = nextServerName(ns)
+  const purchased = ns.purchaseServer(serverName, plan.ram)
+  if (!purchased) return 0
+
+  console.log(`Purchased server ${purchased} @ ${plan.ram}GB for ${formatMoney(plan.cost)}`)
+  return 1
+}
+
+function createPurchasePlan(ns: NS): PurchasePlan | null {
+  const available = ns.getServerMoneyAvailable(HOME_SERVER)
+  const budget = available * CONFIG.purchaseBudgetRatio
   const maxRam = ns.getPurchasedServerMaxRam()
 
-  let ram = BASE_SERVER_RAM
+  let ram = CONFIG.baseServerRam
   while (ram * 2 <= maxRam && ns.getPurchasedServerCost(ram * 2) <= budget) {
     ram *= 2
   }
 
   const cost = ns.getPurchasedServerCost(ram)
-  if (cost > budget) return 0
+  return cost <= budget ? { ram, cost } : null
+}
 
-  const purchased = ns.purchaseServer('undefined-0', ram)
-  if (purchased) {
-    console.log(`Purchased server ${purchased} @ ${ram}GB for ${formatMoney(cost)}`)
-    return 1
+function nextServerName(ns: NS) {
+  const existing = new Set(ns.getPurchasedServers())
+  for (let index = 0; index < ns.getPurchasedServerLimit(); index++) {
+    const candidate = `${CONFIG.serverPrefix}${index}`
+    if (!existing.has(candidate)) {
+      return candidate
+    }
   }
-
-  return 0
+  // Fallback for safety; API protects against reaching this branch.
+  return `${CONFIG.serverPrefix}${Date.now()}`
 }
 
 function tryUpgradeServers(ns: NS) {
-  let upgrades = 0
   const servers = ns.getPurchasedServers()
-  const maxRam = ns.getPurchasedServerMaxRam()
+  if (servers.length === 0) return 0
 
+  let upgrades = 0
   for (const server of servers) {
-    if (upgrades >= MAX_ACTIONS_PER_TICK) break
-    const currentRam = ns.getServerMaxRam(server)
-    const targetRam = Math.min(currentRam * 2, maxRam)
-    if (targetRam === currentRam) continue
+    if (upgrades >= CONFIG.maxActionsPerTick) break
 
-    const cost = ns.getPurchasedServerUpgradeCost(server, targetRam)
-    const available = ns.getServerMoneyAvailable('home')
-    if (cost > available * SERVER_UPGRADE_RATIO) continue
+    const plan = createUpgradePlan(ns, server)
+    if (!plan) continue
 
-    if (ns.upgradePurchasedServer(server, targetRam)) {
-      console.log(`Upgraded server ${server} -> ${targetRam}GB for ${formatMoney(cost)}`)
+    const budget = ns.getServerMoneyAvailable(HOME_SERVER) * CONFIG.upgradeBudgetRatio
+    if (plan.cost > budget) continue
+
+    if (ns.upgradePurchasedServer(server, plan.targetRam)) {
+      console.log(`Upgraded server ${server} -> ${plan.targetRam}GB for ${formatMoney(plan.cost)}`)
       upgrades++
     }
   }
@@ -91,98 +95,24 @@ function tryUpgradeServers(ns: NS) {
   return upgrades
 }
 
-function tryExpandHacknet(ns: NS) {
-  const hn = ns.hacknet
-  if (hn === undefined) return 0
+function createUpgradePlan(ns: NS, server: string): UpgradePlan | null {
+  const maxRam = ns.getPurchasedServerMaxRam()
+  const currentRam = ns.getServerMaxRam(server)
+  if (currentRam >= maxRam) return null
 
-  let upgrades = 0
-  while (upgrades < MAX_ACTIONS_PER_TICK) {
-    const available = ns.getServerMoneyAvailable('home')
-    const budget = available * HACKNET_BUDGET_RATIO
-    const options = collectHacknetOptions(ns)
-    const affordable = options.filter(option => option.cost <= budget)
-    if (affordable.length === 0) break
+  const targetRam = Math.min(currentRam * 2, maxRam)
+  if (targetRam === currentRam) return null
 
-    affordable.sort((a, b) => a.cost - b.cost)
-    const choice = affordable[0]
-    switch (choice.type) {
-      case 'node':
-        hn.purchaseNode()
-        console.log(`Bought Hacknet node ${choice.index} for ${formatMoney(choice.cost)}`)
-        break
-      case 'level':
-        hn.upgradeLevel(choice.index, choice.amount)
-        console.log(`Upgraded Hacknet Level ${choice.index} +${choice.amount}`)
-        break
-      case 'ram':
-        hn.upgradeRam(choice.index, choice.amount)
-        console.log(`Upgraded Hacknet RAM ${choice.index} +${choice.amount}`)
-        break
-      case 'core':
-        hn.upgradeCore(choice.index, choice.amount)
-        console.log(`Upgraded Hacknet Cores ${choice.index} +${choice.amount}`)
-        break
-    }
-    upgrades++
-  }
-
-  return upgrades
+  const cost = ns.getPurchasedServerUpgradeCost(server, targetRam)
+  return Number.isFinite(cost) ? { targetRam, cost } : null
 }
 
-type HacknetOption =
-  | { type: 'node'; index: number; cost: number; amount: number }
-  | { type: 'level' | 'ram' | 'core'; index: number; cost: number; amount: number }
-
-function collectHacknetOptions(ns: NS): HacknetOption[] {
-  const hn = ns.hacknet
-  const options: HacknetOption[] = []
-  const nodeCount = hn.numNodes()
-
-  const nodeCost = hn.getPurchaseNodeCost()
-  if (nodeCost !== Infinity) {
-    options.push({ type: 'node', index: nodeCount, cost: nodeCost, amount: 1 })
-  }
-
-  for (let i = 0; i < nodeCount; i++) {
-    options.push({
-      type: 'level',
-      index: i,
-      cost: hn.getLevelUpgradeCost(i, 1),
-      amount: 1,
-    })
-    options.push({
-      type: 'ram',
-      index: i,
-      cost: hn.getRamUpgradeCost(i, 1),
-      amount: 1,
-    })
-    options.push({
-      type: 'core',
-      index: i,
-      cost: hn.getCoreUpgradeCost(i, 1),
-      amount: 1,
-    })
-  }
-
-  return options.filter(option => Number.isFinite(option.cost))
+interface PurchasePlan {
+  ram: number
+  cost: number
 }
 
-function trySpendHacknetHashes(ns: NS) {
-  if (!ns.hacknet || ns.hacknet.numNodes() === 0) return 0
-
-  const action = 'Sell for Money'
-  const cost = ns.hacknet.hashCost(action)
-  const capacity = ns.hacknet.hashCapacity()
-  let spent = 0
-
-  while (ns.hacknet.numHashes() >= cost && ns.hacknet.numHashes() / capacity >= HASH_SPEND_THRESHOLD) {
-    if (!ns.hacknet.spendHashes(action)) break
-    spent++
-  }
-
-  if (spent > 0) {
-    console.log(`Sold ${spent} Hacknet hash bundles for cash.`)
-  }
-
-  return spent
+interface UpgradePlan {
+  targetRam: number
+  cost: number
 }
