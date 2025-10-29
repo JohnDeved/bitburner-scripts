@@ -256,16 +256,20 @@ function buildStockGrowOrders(ns: NS, targets: Server[], running: RunningThreadM
     if (moneyMax <= 0) return
 
     const moneyAvailable = target.moneyAvailable ?? 0
-    if (moneyAvailable >= moneyMax) return
+    const growthFactor =
+      moneyAvailable > 0 && moneyAvailable < moneyMax
+        ? Math.max(1.01, moneyMax / Math.max(1, moneyAvailable))
+        : 1.01
 
-    let desiredThreads = MAX_THREADS_PER_ORDER
-    if (moneyAvailable > 0) {
-      const growFactor = Math.max(1.01, moneyMax / Math.max(1, moneyAvailable))
-      const analyzed = ns.growthAnalyze(target.hostname, growFactor)
-      if (Number.isFinite(analyzed)) {
-        desiredThreads = Math.max(1, Math.min(MAX_THREADS_PER_ORDER, Math.ceil(analyzed)))
-      }
+    let analyzed = ns.growthAnalyze(target.hostname, growthFactor)
+    if (!Number.isFinite(analyzed) || analyzed <= 0) {
+      analyzed = ns.growthAnalyze(target.hostname, 1.05)
     }
+    if (!Number.isFinite(analyzed) || analyzed <= 0) {
+      analyzed = 1
+    }
+
+    const desiredThreads = Math.max(1, Math.min(MAX_THREADS_PER_ORDER, Math.ceil(analyzed)))
 
     const runningThreads = getRunningThreads(running, 'zombie/slave-grow.ts', target.hostname)
     const missingThreads = Math.max(0, desiredThreads - runningThreads)
