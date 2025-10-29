@@ -1,54 +1,3 @@
-function getPositions(ns: NS) {
-  return ns.stock.getSymbols()
-    .map(sym => {
-      const [shares] = ns.stock.getPosition(sym)
-      return {
-        sym,
-        shares,
-        forecast: ns.stock.getForecast(sym)
-      }
-    })
-    .filter(pos => pos.shares > 0)
-}
-
-function getMoney (ns: NS) {
-  return ns.getServerMoneyAvailable('home')
-}
-
-function getBestLongStocks (ns: NS) {
-  const money = getMoney(ns)
-  if (money <= 0) return []
-
-  return ns.stock.getSymbols()
-    .map(sym => {
-      const forecast = ns.stock.getForecast(sym)
-      if (forecast <= 0.65) return null
-      const [ownedShares] = ns.stock.getPosition(sym)
-      const remainingShares = ns.stock.getMaxShares(sym) - ownedShares
-      if (remainingShares <= 0) return null
-
-      const maxBuyShares = getAffordableShares(ns, sym, remainingShares, money)
-      if (maxBuyShares === 0) return null
-
-      const buyPrice = ns.stock.getPurchaseCost(sym, maxBuyShares, 'Long')
-      const volatility = ns.stock.getVolatility(sym)
-      const perTickProfit = buyPrice * volatility
-      const score = perTickProfit * forecast
-
-      return {
-        sym,
-        forecast,
-        volatility,
-        maxBuyShares,
-        buyPrice,
-        perTickProfit,
-        score,
-      }
-    })
-    .filter((stock): stock is NonNullable<typeof stock> => stock !== null)
-    .sort((a, b) => b.score - a.score)
-}
-
 function getAffordableShares(ns: NS, sym: string, maxShares: number, budget: number) {
   if (maxShares <= 0 || budget <= 0) return 0
 
@@ -71,20 +20,47 @@ function getAffordableShares(ns: NS, sym: string, maxShares: number, budget: num
   return affordable
 }
 
-function buyGoodStock (ns: NS) {
-  const [bestStock] = getBestLongStocks(ns)
-  if (!bestStock || bestStock.maxBuyShares === 0) return
+function pickBestLongStock(ns: NS) {
+  const budget = ns.getServerMoneyAvailable('home')
+  if (budget <= 0) return null
 
-  ns.stock.buyStock(bestStock.sym, bestStock.maxBuyShares)
+  let best: { sym: string; shares: number } | null = null
+  let bestScore = 0
+
+  for (const sym of ns.stock.getSymbols()) {
+    const [ownedShares] = ns.stock.getPosition(sym)
+    const remainingShares = ns.stock.getMaxShares(sym) - ownedShares
+    if (remainingShares <= 0) continue
+
+    const forecast = ns.stock.getForecast(sym)
+    if (forecast <= 0.65) continue
+
+    const shares = getAffordableShares(ns, sym, remainingShares, budget)
+    if (!shares) continue
+
+    const price = ns.stock.getPurchaseCost(sym, shares, 'Long')
+    const score = price * ns.stock.getVolatility(sym) * forecast
+    if (score > bestScore) {
+      bestScore = score
+      best = { sym, shares }
+    }
+  }
+
+  return best
 }
 
-function sellBadStock (ns: NS) {
-  const positions = getPositions(ns)
+function buyGoodStock(ns: NS) {
+  const stock = pickBestLongStock(ns)
+  if (stock) ns.stock.buyStock(stock.sym, stock.shares)
+}
 
-  for (const pos of positions) {
-    if (pos.forecast < .5) {
-      ns.stock.sellStock(pos.sym, pos.shares)
-    }
+function sellBadStock(ns: NS) {
+  for (const sym of ns.stock.getSymbols()) {
+    const [shares] = ns.stock.getPosition(sym)
+    if (!shares) continue
+
+    const forecast = ns.stock.getForecast(sym)
+    if (forecast < 0.5) ns.stock.sellStock(sym, shares)
   }
 }
 
@@ -94,7 +70,7 @@ export async function main(ns: NS) {
 
   while (true) {
     sellBadStock(ns)
-    // buyGoodStock(ns)
+    buyGoodStock(ns)
 
     await ns.stock.nextUpdate()
   }
