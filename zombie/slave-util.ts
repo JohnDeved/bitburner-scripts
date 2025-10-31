@@ -4,13 +4,14 @@ export interface SlaveArgs {
   intent?: string
   threads: number
   origin: string
-  delayMs: number
+  plannedStart?: number
+  plannedDuration?: number
 }
 
 export function parseSlaveArgs(rawArgs: Array<string | number | boolean>): SlaveArgs | null {
   if (rawArgs.length < 1) return null
 
-  const [targetRaw, stockRaw, intentRaw, threadsRaw, originRaw, delayRaw] = rawArgs
+  const [targetRaw, stockRaw, intentRaw, threadsRaw, originRaw, startRaw, durationRaw] = rawArgs
   if (typeof targetRaw !== 'string' || targetRaw.length === 0) return null
 
   let stock = false
@@ -30,15 +31,21 @@ export function parseSlaveArgs(rawArgs: Array<string | number | boolean>): Slave
 
   const origin = typeof originRaw === 'string' && originRaw.length > 0 ? originRaw : 'unknown'
 
-  let delayMs = 0
-  if (typeof delayRaw === 'number' && Number.isFinite(delayRaw)) {
-    delayMs = Math.max(0, Math.floor(delayRaw))
-  } else if (typeof delayRaw === 'string') {
-    const parsed = Number(delayRaw)
-    if (Number.isFinite(parsed)) delayMs = Math.max(0, Math.floor(parsed))
+  let plannedStart = undefined
+  if (typeof startRaw === 'number' && Number.isFinite(startRaw)) plannedStart = startRaw
+  else if (typeof startRaw === 'string') {
+    const parsed = Number(startRaw)
+    if (Number.isFinite(parsed)) plannedStart = parsed
   }
 
-  return { target: targetRaw, stock, intent, threads, origin, delayMs }
+  let plannedDuration = undefined
+  if (typeof durationRaw === 'number' && Number.isFinite(durationRaw)) plannedDuration = durationRaw
+  else if (typeof durationRaw === 'string') {
+    const parsed = Number(durationRaw)
+    if (Number.isFinite(parsed)) plannedDuration = parsed
+  }
+
+  return { target: targetRaw, stock, intent, threads, origin, plannedStart, plannedDuration }
 }
 
 export function createHGWOptions(stock: boolean) {
