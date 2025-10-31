@@ -7,7 +7,10 @@ export async function main(ns: NS) {
     return
   }
 
-  const { target, stock } = parsed
+  const { target, stock, delayMs } = parsed
+  if (delayMs > 0) {
+    await ns.sleep(delayMs)
+  }
   const options = createHGWOptions(stock)
   const result = options ? await ns.weaken(target, options) : await ns.weaken(target)
 

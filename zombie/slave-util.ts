@@ -4,12 +4,13 @@ export interface SlaveArgs {
   intent?: string
   threads: number
   origin: string
+  delayMs: number
 }
 
 export function parseSlaveArgs(rawArgs: Array<string | number | boolean>): SlaveArgs | null {
   if (rawArgs.length < 1) return null
 
-  const [targetRaw, stockRaw, intentRaw, threadsRaw, originRaw] = rawArgs
+  const [targetRaw, stockRaw, intentRaw, threadsRaw, originRaw, delayRaw] = rawArgs
   if (typeof targetRaw !== 'string' || targetRaw.length === 0) return null
 
   let stock = false
@@ -29,7 +30,15 @@ export function parseSlaveArgs(rawArgs: Array<string | number | boolean>): Slave
 
   const origin = typeof originRaw === 'string' && originRaw.length > 0 ? originRaw : 'unknown'
 
-  return { target: targetRaw, stock, intent, threads, origin }
+  let delayMs = 0
+  if (typeof delayRaw === 'number' && Number.isFinite(delayRaw)) {
+    delayMs = Math.max(0, Math.floor(delayRaw))
+  } else if (typeof delayRaw === 'string') {
+    const parsed = Number(delayRaw)
+    if (Number.isFinite(parsed)) delayMs = Math.max(0, Math.floor(parsed))
+  }
+
+  return { target: targetRaw, stock, intent, threads, origin, delayMs }
 }
 
 export function createHGWOptions(stock: boolean) {
