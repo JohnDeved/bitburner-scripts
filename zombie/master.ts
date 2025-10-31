@@ -11,6 +11,7 @@ const MONEY_READY_RATIO = 0.9
 const HACK_FRACTION = 0.1
 const MAX_THREADS_PER_ORDER = 4000
 const BATCH_SPACING_MS = 200
+const MIN_DELAY_MS = 0
 const BATCH_PRIORITY_OFFSET = 100
 const MAX_PIPELINE_DEPTH = 6
 
@@ -275,6 +276,38 @@ function ensureFiles(ns: NS, host: string, script: ScriptName) {
   if (filesToCopy.length > 0) ns.scp(filesToCopy, host)
 }
 
+function computeBatchDelays(
+  now: number,
+  initialFinish: number,
+  hackTime: number,
+  growTime: number,
+  weakenTime: number,
+) {
+  let finish = initialFinish
+  for (let attempts = 0; attempts < 200; attempts++) {
+    const hackFinish = finish - 3 * BATCH_SPACING_MS
+    const weakenHackFinish = finish - 2 * BATCH_SPACING_MS
+    const growFinish = finish - BATCH_SPACING_MS
+    const weakenGrowFinish = finish
+
+    const delays = {
+      hack: hackFinish - now - hackTime,
+      weakenHack: weakenHackFinish - now - weakenTime,
+      grow: growFinish - now - growTime,
+      weakenGrow: weakenGrowFinish - now - weakenTime,
+    }
+
+    const minDelay = Math.min(delays.hack, delays.weakenHack, delays.grow, delays.weakenGrow)
+    if (minDelay >= MIN_DELAY_MS) {
+      return { finishTime: finish, delays }
+    }
+
+    finish += BATCH_SPACING_MS
+  }
+
+  return null
+}
+
 function ensureProjectedState(ns: NS, hostname: string, map: Map<string, ProjectedState>) {
   if (!map.has(hostname)) {
     const server = ns.getServer(hostname)
@@ -531,6 +564,11 @@ function scheduleBatches(
   const growTime = ns.getGrowTime(target.hostname)
   const weakenTime = ns.getWeakenTime(target.hostname)
 
+  const latestFinish = Math.max(targetFinishTimes.get(target.hostname) ?? 0, now)
+  const longestAction = Math.max(hackTime, growTime, weakenTime)
+  const earliestFinish = now + longestAction + BATCH_SPACING_MS * 3
+  let desiredFinish = Math.max(latestFinish + BATCH_SPACING_MS, earliestFinish)
+
   const moneyMax = state.moneyMax
   if (moneyMax <= 0 || state.money <= 0) return { orders: [], ramUsed: 0 }
 
@@ -577,10 +615,14 @@ function scheduleBatches(
   const batches = Math.min(MAX_PIPELINE_DEPTH, maxBatchesByRam, safetyBatches)
   if (batches <= 0) return { orders: [], ramUsed: 0 }
 
-  const weakenHackStart = now + BATCH_SPACING_MS
-  const hackStart = weakenHackStart + BATCH_SPACING_MS
-  const growStart = hackStart + BATCH_SPACING_MS
-  const weakenGrowStart = growStart + BATCH_SPACING_MS
+  const alignment = computeBatchDelays(now, desiredFinish, hackTime, growTime, weakenTime)
+  if (!alignment) return { orders: [], ramUsed: 0 }
+  const { finishTime, delays } = alignment
+
+  const weakenHackStart = now + delays.weakenHack
+  const hackStart = now + delays.hack
+  const growStart = now + delays.grow
+  const weakenGrowStart = now + delays.weakenGrow
 
   const orders: WorkOrder[] = []
   for (let i = 0; i < batches; i++) {
@@ -627,6 +669,11 @@ function scheduleBatches(
   }
 
   const totalRam = batchRam * batches
+
+  const finalFinish = finishTime + (batches - 1) * BATCH_SPACING_MS
+  if (!Number.isNaN(finalFinish) && finalFinish > (targetFinishTimes.get(target.hostname) ?? 0)) {
+    targetFinishTimes.set(target.hostname, finalFinish)
+  }
 
   // update projected state assuming batches execute in order
   for (let i = 0; i < batches; i++) {
