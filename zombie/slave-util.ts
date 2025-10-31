@@ -6,12 +6,13 @@ export interface SlaveArgs {
   origin: string
   plannedStart?: number
   plannedDuration?: number
+  fillsToMax?: boolean
 }
 
 export function parseSlaveArgs(rawArgs: Array<string | number | boolean>): SlaveArgs | null {
   if (rawArgs.length < 1) return null
 
-  const [targetRaw, stockRaw, intentRaw, threadsRaw, originRaw, startRaw, durationRaw] = rawArgs
+  const [targetRaw, stockRaw, intentRaw, threadsRaw, originRaw, startRaw, durationRaw, fillRaw] = rawArgs
   if (typeof targetRaw !== 'string' || targetRaw.length === 0) return null
 
   let stock = false
@@ -45,7 +46,9 @@ export function parseSlaveArgs(rawArgs: Array<string | number | boolean>): Slave
     if (Number.isFinite(parsed)) plannedDuration = parsed
   }
 
-  return { target: targetRaw, stock, intent, threads, origin, plannedStart, plannedDuration }
+  const fillsToMax = typeof fillRaw === 'boolean' ? fillRaw : Number(fillRaw) === 1
+
+  return { target: targetRaw, stock, intent, threads, origin, plannedStart, plannedDuration, fillsToMax }
 }
 
 export function createHGWOptions(stock: boolean) {
