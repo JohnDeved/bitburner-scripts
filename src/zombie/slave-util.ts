@@ -6,7 +6,7 @@ export interface SlaveArgs {
   origin: string
 }
 
-export function parseSlaveArgs(rawArgs: Array<string | number | boolean>): SlaveArgs | null {
+export function parseSlaveArgs(rawArgs: (string | number | boolean)[]): SlaveArgs | null {
   if (rawArgs.length < 1) return null
 
   const [targetRaw, stockRaw, intentRaw, threadsRaw, originRaw] = rawArgs

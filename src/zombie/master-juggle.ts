@@ -1,12 +1,19 @@
-const SCRIPT_NAMES = ['zombie/slave-hack.ts', 'zombie/slave-grow.ts', 'zombie/slave-weak.ts'] as const
-type ScriptName = typeof SCRIPT_NAMES[number]
+const SCRIPT_NAMES = [
+  'zombie/slave-hack.ts',
+  'zombie/slave-grow.ts',
+  'zombie/slave-weak.ts',
+] as const
+type ScriptName = (typeof SCRIPT_NAMES)[number]
 
-function getNeededThreads (ns: NS, server: Server) {
+function getNeededThreads(ns: NS, server: Server) {
   server = ns.getServer(server.hostname)
   return {
     hack: Math.max(1, Math.ceil(ns.hackAnalyzeThreads(server.hostname, server.moneyMax!))),
-    grow: Math.max(1, Math.ceil(ns.formulas.hacking.growThreads(server, ns.getPlayer(), server.moneyMax!))),
-    weak: Math.max(1, Math.ceil(server.hackDifficulty! / ns.weakenAnalyze(1)))
+    grow: Math.max(
+      1,
+      Math.ceil(ns.formulas.hacking.growThreads(server, ns.getPlayer(), server.moneyMax!))
+    ),
+    weak: Math.max(1, Math.ceil(server.hackDifficulty! / ns.weakenAnalyze(1))),
   }
 }
 
@@ -20,18 +27,18 @@ function getNeedeRam(ns: NS, neededThreads: ReturnType<typeof getNeededThreads>)
   return ram
 }
 
-function printStats (ns: NS) {
+function printStats(ns: NS) {
   ns.clearLog()
 
-  const { 
-    onlineMoneyMade = 0, 
+  const {
+    onlineMoneyMade = 0,
     onlineExpGained = 0,
-    onlineRunningTime = 0, 
+    onlineRunningTime = 0,
   } = ns.getRunningScript() ?? {}
 
   ns.print(`\$${ns.formatNumber(onlineMoneyMade)}`)
-  ns.print(`\$${ns.formatNumber(onlineMoneyMade / onlineRunningTime )} / s`)
-  ns.print(`${ns.formatNumber(onlineExpGained / onlineRunningTime )} xp / s`)
+  ns.print(`\$${ns.formatNumber(onlineMoneyMade / onlineRunningTime)} / s`)
+  ns.print(`${ns.formatNumber(onlineExpGained / onlineRunningTime)} xp / s`)
 }
 
 export async function main(ns: NS) {
@@ -40,12 +47,12 @@ export async function main(ns: NS) {
   ns.ui.openTail()
   const srv = ns.getServer('n00dles')
 
-  // Hack should finish when security is minimum and money is maximum. 
+  // Hack should finish when security is minimum and money is maximum.
   // Grow should finish when security is minimum and money is minimum.
   // Weaken should finish when security is not at a minimum
 
   let neededThreads = getNeededThreads(ns, srv)
-  function buildSchedule () {
+  function buildSchedule() {
     // console.log(neededThreads)
     // console.log('ram:', ns.formatRam(getNeedeRam(ns, neededThreads)))
 
@@ -96,7 +103,7 @@ export async function main(ns: NS) {
         ns.exec(script, 'home', threads, srv.hostname)
       }
 
-      if ((time + 1000) < Date.now()) {
+      if (time + 1000 < Date.now()) {
         time = Date.now()
         printStats(ns)
       }

@@ -10,6 +10,6 @@ export async function main(ns: NS) {
   const { target, stock } = parsed
   const options = createHGWOptions(stock)
   const money = options ? await ns.hack(target, options) : await ns.hack(target)
-  
-  console.log('hacked', target, "$", ns.formatNumber(money))
+
+  console.log('hacked', target, '$', ns.formatNumber(money))
 }

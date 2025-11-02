@@ -1,7 +1,7 @@
 import { DEFAULT_HOME_RAM_RESERVE, DEFAULT_USE_HOME_AS_SLAVE } from './config'
 
 export function ensureOpenPorts(ns: NS, server: Server) {
-  const programs: Array<{ file: string; action: () => void }> = [
+  const programs: { file: string; action: () => void }[] = [
     { file: 'BruteSSH.exe', action: () => ns.brutessh(server.hostname) },
     { file: 'FTPCrack.exe', action: () => ns.ftpcrack(server.hostname) },
     { file: 'relaySMTP.exe', action: () => ns.relaysmtp(server.hostname) },
@@ -54,13 +54,13 @@ export function deepScan(ns: NS) {
     const host = queue.shift()!
     if (scanned.has(host)) continue
 
-    scanned.add(host);
+    scanned.add(host)
     for (const neighbor of ns.scan(host)) {
-      if (!scanned.has(neighbor)) queue.push(neighbor);
+      if (!scanned.has(neighbor)) queue.push(neighbor)
     }
   }
 
-  return [...scanned].filter(h => h !== "home")
+  return [...scanned].filter(h => h !== 'home')
 }
 
 export function deepScanServers(ns: NS) {
@@ -95,7 +95,7 @@ export function findAllAvailableSlaveServers(ns: NS, servers = deepScanServers(n
     usableHosts.push(refreshed)
   }
 
-  return usableHosts.sort((a, b) => {
+  return usableHosts.toSorted((a, b) => {
     if ((b.maxRam ?? 0) !== (a.maxRam ?? 0)) return (b.maxRam ?? 0) - (a.maxRam ?? 0)
     return (b.cpuCores ?? 1) - (a.cpuCores ?? 1)
   })
@@ -107,9 +107,13 @@ export function getTopTargets(ns: NS) {
     .map(server => ns.getServer(server))
     .filter(server => (server.requiredHackingSkill ?? 0) <= ns.getHackingLevel())
     .filter(server => (server.moneyMax ?? 0) > 0)
-    .sort((a, b) => {
-      const scoreA = ((a.moneyMax ?? 0) * ns.hackAnalyzeChance(a.hostname)) / Math.max(1, ns.getHackTime(a.hostname))
-      const scoreB = ((b.moneyMax ?? 0) * ns.hackAnalyzeChance(b.hostname)) / Math.max(1, ns.getHackTime(b.hostname))
+    .toSorted((a, b) => {
+      const scoreA =
+        ((a.moneyMax ?? 0) * ns.hackAnalyzeChance(a.hostname)) /
+        Math.max(1, ns.getHackTime(a.hostname))
+      const scoreB =
+        ((b.moneyMax ?? 0) * ns.hackAnalyzeChance(b.hostname)) /
+        Math.max(1, ns.getHackTime(b.hostname))
       return scoreB - scoreA
     })
 }
@@ -144,10 +148,10 @@ export function reconstructPath(destination: string, parents: Map<string, string
     current = parents.get(current) ?? null
   }
 
-  return path.reverse()
+  return path.toReversed()
 }
 
-export function launch (ns: NS, scripts: string | string[], host: string, threads = 1) {
+export function launch(ns: NS, scripts: string | string[], host: string, threads = 1) {
   if (!ensureAdmin(ns, ns.getServer(host))) return false
   if (!Array.isArray(scripts)) scripts = [scripts]
 

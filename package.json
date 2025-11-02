@@ -1,0 +1,8 @@
+{
+  "devDependencies": {
+    "ox-standard": "github:JohnDeved/ox-standard"
+  },
+  "scripts": {
+    "lint": "oxlint --fix .; oxfmt ."
+  }
+}
