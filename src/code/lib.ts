@@ -104,18 +104,30 @@ export function findAllSlaveServers(ns: NS, servers = deepScanServers(ns)) {
   })
 }
 
-export function findAllAvailableSlaveServers(ns: NS, servers = deepScanServers(ns)) {
+export function findAllAvailableSlaveServers(ns: NS, neededRam = 1, servers = deepScanServers(ns)) {
   const allSlaves = findAllSlaveServers(ns, servers)
 
-  return allSlaves.filter(server => {
-    const reserve = server.hostname === 'home' ? DEFAULT_HOME_RAM_RESERVE : 0
-    const freeRam = Math.max(0, server.maxRam - server.ramUsed - reserve)
-    return freeRam >= 1
-  })
+  return (
+    allSlaves
+      .filter(server => {
+        const reserve = server.hostname === 'home' ? DEFAULT_HOME_RAM_RESERVE : 0
+        const freeRam = Math.max(0, server.maxRam - server.ramUsed - reserve)
+        return freeRam >= neededRam
+      })
+      // sort by smallest server first
+      .toSorted((a, b) => (a.maxRam ?? 0) - (b.maxRam ?? 0))
+  )
+}
+
+export function findAvailableSlaveServer(ns: NS, neededRam = 1) {
+  const allSlaves = findAllAvailableSlaveServers(ns, neededRam)
+  return allSlaves.length > 0 ? allSlaves[0] : null
 }
 
 export function getTopTargets(ns: NS) {
   return deepScan(ns)
+    .filter(server => server !== 'home')
+    .filter(server => !ns.getPurchasedServers().includes(server))
     .filter(server => ensureAdmin(ns, server))
     .map(server => ns.getServer(server))
     .filter(server => (server.requiredHackingSkill ?? 0) <= ns.getHackingLevel())
@@ -129,6 +141,7 @@ export function getTopTargets(ns: NS) {
         Math.max(1, ns.getHackTime(b.hostname))
       return scoreB - scoreA
     })
+    .map(server => server.hostname)
 }
 
 export function buildNetworkMap(ns: NS) {
@@ -195,4 +208,8 @@ export function launchSlave(
   ...args: SlaveArgsArray
 ) {
   return launch(ns, scripts, host, threads, ...(args as ScriptArg[]))
+}
+
+export function getRequiredRam(ns: NS, script: string, threads = 1) {
+  return ns.getScriptRam(script) * threads
 }
