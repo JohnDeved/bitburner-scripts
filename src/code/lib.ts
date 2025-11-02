@@ -1,4 +1,12 @@
 import { DEFAULT_HOME_RAM_RESERVE, DEFAULT_USE_HOME_AS_SLAVE } from './config'
+import type { SlaveArgsArray, SlaveArgs } from '../zombie/slave-util'
+export { SlaveArgsArray, SlaveArgs }
+
+export const SlaveFiles = {
+  Hack: 'zombie/slave-hack.ts',
+  Grow: 'zombie/slave-grow.ts',
+  Weak: 'zombie/slave-weak.ts',
+}
 
 export function ensureOpenPorts(ns: NS, server: Server) {
   const programs: { file: string; action: () => void }[] = [
@@ -74,30 +82,35 @@ export function ensureFile(ns: NS, host: string, file: string | string[]) {
   }
 }
 
-export function findAllAvailableSlaveServers(ns: NS, servers = deepScanServers(ns)) {
+export function findAllSlaveServers(ns: NS, servers = deepScanServers(ns)) {
   const purchased = ns.getPurchasedServers?.() ?? []
   const hostnames = new Set<string>(servers.map(server => server.hostname))
   purchased.forEach(hostname => hostnames.add(hostname))
   if (DEFAULT_USE_HOME_AS_SLAVE) hostnames.add('home')
 
-  const usableHosts: Server[] = []
+  const slaveHosts: Server[] = []
   for (const hostname of hostnames) {
     if (hostname === 'home' && !DEFAULT_USE_HOME_AS_SLAVE) continue
 
     const server = ns.getServer(hostname)
     if (!ensureAdmin(ns, server)) continue
 
-    const refreshed = ns.getServer(hostname)
-    const reserve = hostname === 'home' ? DEFAULT_HOME_RAM_RESERVE : 0
-    const freeRam = Math.max(0, refreshed.maxRam - refreshed.ramUsed - reserve)
-    if (freeRam < 1) continue
-
-    usableHosts.push(refreshed)
+    slaveHosts.push(ns.getServer(hostname))
   }
 
-  return usableHosts.toSorted((a, b) => {
+  return slaveHosts.toSorted((a, b) => {
     if ((b.maxRam ?? 0) !== (a.maxRam ?? 0)) return (b.maxRam ?? 0) - (a.maxRam ?? 0)
     return (b.cpuCores ?? 1) - (a.cpuCores ?? 1)
+  })
+}
+
+export function findAllAvailableSlaveServers(ns: NS, servers = deepScanServers(ns)) {
+  const allSlaves = findAllSlaveServers(ns, servers)
+
+  return allSlaves.filter(server => {
+    const reserve = server.hostname === 'home' ? DEFAULT_HOME_RAM_RESERVE : 0
+    const freeRam = Math.max(0, server.maxRam - server.ramUsed - reserve)
+    return freeRam >= 1
   })
 }
 
@@ -151,16 +164,35 @@ export function reconstructPath(destination: string, parents: Map<string, string
   return path.toReversed()
 }
 
-export function launch(ns: NS, scripts: string | string[], host: string, threads = 1) {
-  if (!ensureAdmin(ns, ns.getServer(host))) return false
+export function launch(
+  ns: NS,
+  scripts: string | string[],
+  host: string,
+  threads = 1,
+  ...args: ScriptArg[]
+) {
   if (!Array.isArray(scripts)) scripts = [scripts]
 
-  // if any of the scripts are slave scripts, ensure slave-util.js is also present
-  if (scripts.some(script => script.startsWith('slave-'))) {
-    ensureFile(ns, host, 'code/slave-util.js')
+  if (host !== 'home') {
+    if (!ensureAdmin(ns, ns.getServer(host))) return false
+
+    // if any of the scripts are slave scripts, ensure slave-util.ts is also present
+    if (scripts.some(script => script.startsWith('slave-'))) {
+      ensureFile(ns, host, 'zombie/slave-util.ts')
+    }
+
+    ensureFile(ns, host, scripts)
   }
 
-  ensureFile(ns, host, scripts)
+  return scripts.map(script => ns.exec(script, host, threads, ...args))
+}
 
-  return scripts.map(script => ns.exec(script, host, threads))
+export function launchSlave(
+  ns: NS,
+  scripts: string | string[],
+  host: string,
+  threads = 1,
+  ...args: SlaveArgsArray
+) {
+  return launch(ns, scripts, host, threads, ...(args as ScriptArg[]))
 }
