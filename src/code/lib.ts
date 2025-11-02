@@ -1,4 +1,4 @@
-import { DEFAULT_HOME_RAM_RESERVE, DEFAULT_USE_HOME_AS_SLAVE } from './config.js'
+import { DEFAULT_HOME_RAM_RESERVE, DEFAULT_USE_HOME_AS_SLAVE } from './config'
 
 export function ensureOpenPorts(ns: NS, server: Server) {
   const programs: Array<{ file: string; action: () => void }> = [
@@ -66,24 +66,6 @@ export function deepScan(ns: NS) {
 export function deepScanServers(ns: NS) {
   return deepScan(ns).map(host => ns.getServer(host))
 }
-
-export function ensureScript(ns: NS, server: Server) {
-  if (!ensureAdmin(ns, server)) return false
-  const script = 'code/hack.ts'
-
-  if (!ns.isRunning(script, server.hostname)) {
-    ns.scp(['code/hack.ts', 'code/lib.ts'], server.hostname)
-    const scriptRam = ns.getScriptRam(script)
-    const freeRam = Math.max(0, server.maxRam - server.ramUsed)
-    if (!freeRam) return false
-    const threads = Math.floor(freeRam / scriptRam)
-    if (threads < 1) return false
-    ns.exec(script, server.hostname, threads)
-  }
-
-  return true
-}
-
 
 export function ensureFile(ns: NS, host: string, file: string | string[]) {
   const files = Array.isArray(file) ? file : [file]
@@ -163,4 +145,18 @@ export function reconstructPath(destination: string, parents: Map<string, string
   }
 
   return path.reverse()
+}
+
+export function launch (ns: NS, scripts: string | string[], host: string, threads = 1) {
+  if (!ensureAdmin(ns, ns.getServer(host))) return false
+  if (!Array.isArray(scripts)) scripts = [scripts]
+
+  // if any of the scripts are slave scripts, ensure slave-util.js is also present
+  if (scripts.some(script => script.startsWith('slave-'))) {
+    ensureFile(ns, host, 'code/slave-util.js')
+  }
+
+  ensureFile(ns, host, scripts)
+
+  return scripts.map(script => ns.exec(script, host, threads))
 }

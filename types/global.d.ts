@@ -4,3 +4,5 @@ declare global {
   type NS = bitburner.NS
   type Server = bitburner.Server
 }
+
+export {}
