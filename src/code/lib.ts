@@ -131,3 +131,36 @@ export function getTopTargets(ns: NS) {
       return scoreB - scoreA
     })
 }
+
+export function buildNetworkMap(ns: NS) {
+  const parents = new Map<string, string | null>([['home', null]])
+  const distances = new Map<string, number>([['home', 0]])
+  const queue: string[] = ['home']
+
+  while (queue.length > 0) {
+    const host = queue.shift()!
+    const nextDistance = (distances.get(host) ?? 0) + 1
+
+    for (const neighbor of ns.scan(host)) {
+      if (distances.has(neighbor)) continue
+
+      parents.set(neighbor, host)
+      distances.set(neighbor, nextDistance)
+      queue.push(neighbor)
+    }
+  }
+
+  return { parents, distances }
+}
+
+export function reconstructPath(destination: string, parents: Map<string, string | null>) {
+  const path: string[] = []
+  let current: string | null | undefined = destination
+
+  while (current) {
+    path.push(current)
+    current = parents.get(current) ?? null
+  }
+
+  return path.reverse()
+}

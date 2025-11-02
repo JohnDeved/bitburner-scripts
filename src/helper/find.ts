@@ -1,3 +1,5 @@
+import { buildNetworkMap, reconstructPath } from '../code/lib'
+
 export async function main(ns: NS) {
   let rawPattern = normalizeArg(ns.args[0])
   if (!rawPattern) {
@@ -14,25 +16,12 @@ export async function main(ns: NS) {
   }
 
   const targetPattern = rawPattern.toLowerCase()
-  const queue: string[] = ['home']
-  const parents = new Map<string, string | null>([['home', null]])
-  const distances = new Map<string, number>([['home', 0]])
+  const { parents, distances } = buildNetworkMap(ns)
   const matches = new Set<string>()
 
-  while (queue.length > 0) {
-    const host = queue.shift()!
-    const nextDistance = (distances.get(host) ?? 0) + 1
-
-    for (const neighbor of ns.scan(host)) {
-      if ((distances.get(neighbor) ?? Infinity) <= nextDistance) continue
-
-      distances.set(neighbor, nextDistance)
-      parents.set(neighbor, host)
-      queue.push(neighbor)
-
-      if (neighbor.toLowerCase().includes(targetPattern)) {
-        matches.add(neighbor)
-      }
+  for (const hostname of parents.keys()) {
+    if (hostname.toLowerCase().includes(targetPattern)) {
+      matches.add(hostname)
     }
   }
 
@@ -56,18 +45,6 @@ export async function main(ns: NS) {
       ns.tprint(`   ${connectSequence}`)
     }
   }
-}
-
-function reconstructPath(destination: string, parents: Map<string, string | null>) {
-  const path: string[] = []
-  let current: string | null | undefined = destination
-
-  while (current) {
-    path.push(current)
-    current = parents.get(current) ?? null
-  }
-
-  return path.reverse()
 }
 
 function normalizeArg(arg: unknown) {
