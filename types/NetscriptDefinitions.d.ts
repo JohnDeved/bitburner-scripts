@@ -1161,7 +1161,7 @@ export interface NetscriptPort {
    * RAM cost: 0 GB
    *
    * This function will remove the first element from the port and return it.
-   * If the port is empty, then the string âNULL PORT DATAâ will be returned.
+   * If the port is empty, then the string “NULL PORT DATA” will be returned.
    * @returns the data read.
    */
   read(): any;
@@ -1173,7 +1173,7 @@ export interface NetscriptPort {
    *
    * This function is used to peek at the data from a port. It returns the
    * first element in the specified port without removing that element. If
-   * the port is empty, the string âNULL PORT DATAâ will be returned.
+   * the port is empty, the string “NULL PORT DATA” will be returned.
    * @returns the data read
    */
   peek(): any;
@@ -1246,7 +1246,7 @@ export interface TIX {
    * @remarks
    * RAM cost: 2 GB
    *
-   * The stockâs price is the average of its bid and ask prices. This function requires
+   * The stock’s price is the average of its bid and ask prices. This function requires
    * that you have the following:
    *
    * 1. WSE Account
@@ -1315,18 +1315,18 @@ export interface TIX {
   getBidPrice(sym: string): number;
 
   /**
-   * Returns the playerâs position in a stock.
+   * Returns the player’s position in a stock.
    * @remarks
    * RAM cost: 2 GB
-   * Returns an array of four elements that represents the playerâs position in a stock.
+   * Returns an array of four elements that represents the player’s position in a stock.
    *
    * The first element in the returned array is the number of shares the player owns of
    * the stock in the Long position. The second element in the array is the average price
-   * of the playerâs shares in the Long position.
+   * of the player’s shares in the Long position.
    *
    * The third element in the array is the number of shares the player owns of the stock
    * in the Short position. The fourth element in the array is the average price of the
-   * playerâs Short position.
+   * player’s Short position.
    *
    * All elements in the returned array are numeric.
    *
@@ -1335,7 +1335,7 @@ export interface TIX {
    * const [sharesLong, avgLongPrice, sharesShort, avgShortPrice] = ns.stock.getPosition("ECP");
    * ```
    * @param sym - Stock symbol.
-   * @returns Array of four elements that represents the playerâs position in a stock.
+   * @returns Array of four elements that represents the player’s position in a stock.
    */
   getPosition(sym: string): [number, number, number, number];
 
@@ -1360,7 +1360,7 @@ export interface TIX {
    *
    * @param sym - Stock symbol.
    * @param shares - Number of shares to purchase.
-   * @param posType - Specifies whether the order is a âLongâ or âShortâ position.
+   * @param posType - Specifies whether the order is a “Long” or “Short” position.
    * @returns Cost to buy a given number of shares of a stock.
    */
   getPurchaseCost(sym: string, shares: number, posType: string): number;
@@ -1374,7 +1374,7 @@ export interface TIX {
    *
    * @param sym - Stock symbol.
    * @param shares - Number of shares to sell.
-   * @param posType - Specifies whether the order is a âLongâ or âShortâ position.
+   * @param posType - Specifies whether the order is a “Long” or “Short” position.
    * @returns Gain from selling a given number of shares of a stock.
    */
   getSaleGain(sym: string, shares: number, posType: string): number;
@@ -1408,7 +1408,7 @@ export interface TIX {
    * actually owns, then this function will sell all owned shares. Remember that every
    * transaction on the stock exchange costs a certain commission fee.
    *
-   * The net profit made from selling stocks with this function is reflected in the scriptâs
+   * The net profit made from selling stocks with this function is reflected in the script’s
    * statistics. This net profit is calculated as:
    *
    *    shares * (sell_price - average_price_of_purchased_shares)
@@ -1481,7 +1481,7 @@ export interface TIX {
    * @param shares - Number of shares for order. Must be positive. Will be rounded to the nearest integer.
    * @param price - Execution price for the order.
    * @param type - Type of order.
-   * @param pos - Specifies whether the order is a âLongâ or âShortâ position.
+   * @param pos - Specifies whether the order is a “Long” or “Short” position.
    * @returns True if the order is successfully placed, and false otherwise.
    */
   placeOrder(sym: string, shares: number, price: number, type: string, pos: string): boolean;
@@ -1499,7 +1499,7 @@ export interface TIX {
    * @param shares - Number of shares for order. Must be positive. Will be rounded to the nearest integer.
    * @param price - Execution price for the order.
    * @param type - Type of order.
-   * @param pos - Specifies whether the order is a âLongâ or âShortâ position.
+   * @param pos - Specifies whether the order is a “Long” or “Short” position.
    */
   cancelOrder(sym: string, shares: number, price: number, type: string, pos: string): void;
 
@@ -1532,13 +1532,13 @@ export interface TIX {
    *  ...
    * }
    * ```
-   * The âOrder typeâ property can have one of the following four values: "Limit Buy Order", "Limit Sell Order",
+   * The “Order type” property can have one of the following four values: "Limit Buy Order", "Limit Sell Order",
    * "Stop Buy Order", "Stop Sell Order".
    * Note that the order book will only contain information for stocks that you actually have orders in.
    *
    * @example
    * ```js
-   * "If you do not have orders in Nova Medical (NVMD), then the returned object will not have a âNVMDâ property."
+   * "If you do not have orders in Nova Medical (NVMD), then the returned object will not have a “NVMD” property."
    * {
    *  ECP: [
    *      {
@@ -1572,7 +1572,7 @@ export interface TIX {
    * Returns the volatility of the specified stock.
    * @remarks
    * RAM cost: 2.5 GB
-   * Volatility represents the maximum percentage by which a stockâs price can change every tick.
+   * Volatility represents the maximum percentage by which a stock’s price can change every tick.
    * The volatility is returned in the range 0-1.
    * (e.g. if a stock has a volatility of 3%, then this function will return 0.03, NOT 3).
    *
@@ -1584,20 +1584,20 @@ export interface TIX {
   getVolatility(sym: string): number;
 
   /**
-   * Returns the probability that the specified stockâs price will increase (as opposed to decrease) during the next
+   * Returns the probability that the specified stock’s price will increase (as opposed to decrease) during the next
    * tick.
    * @remarks
    * RAM cost: 2.5 GB
    * The probability is returned in the range 0-1.
    * (e.g. if a stock has a 60% chance of increasing, then this function will return 0.6, NOT 60).
    *
-   * In other words, if this function returned 0.30 for a stock, then this means that the stockâs price has a
+   * In other words, if this function returned 0.30 for a stock, then this means that the stock’s price has a
    * 30% chance of increasing and a 70% chance of decreasing during the next tick.
    *
    * In order to use this function, you must first purchase access to the Four Sigma (4S) Market Data TIX API.
    *
    * @param sym - Stock symbol.
-   * @returns Probability that the specified stockâs price will increase (as opposed to decrease) during the next tick.
+   * @returns Probability that the specified stock’s price will increase (as opposed to decrease) during the next tick.
    */
   getForecast(sym: string): number;
 
@@ -1634,11 +1634,11 @@ export interface TIX {
    * @remarks
    * RAM cost: 0 GB
    *
-   * âBonus timeâ is accumulated when the game is offline or if the game is inactive in the browser.
+   * “Bonus time” is accumulated when the game is offline or if the game is inactive in the browser.
    *
-   * Stock Market prices update more frequently during âbonus timeâ.
+   * Stock Market prices update more frequently during “bonus time”.
    *
-   * @returns Amount of accumulated âbonus timeâ (milliseconds) for the Stock Market mechanic.
+   * @returns Amount of accumulated “bonus time” (milliseconds) for the Stock Market mechanic.
    */
   getBonusTime(): number;
 
@@ -1850,7 +1850,7 @@ export interface Singularity {
    *
    *
    * This function will automatically set you to start taking a course at a university.
-   * If you are already in the middle of some âworkingâ action (such as working at a
+   * If you are already in the middle of some “working” action (such as working at a
    * company, for a faction, or on a program), then running this function will automatically
    * cancel that action and give you your earnings.
    *
@@ -1876,7 +1876,7 @@ export interface Singularity {
    *
 
    * This function will automatically set you to start working out at a gym to train
-   * a particular stat. If you are already in the middle of some âworkingâ action
+   * a particular stat. If you are already in the middle of some “working” action
    * (such as working at a company, for a faction, or on a program), then running
    * this function will automatically cancel that action and give you your earnings.
    *
@@ -1997,7 +1997,7 @@ export interface Singularity {
    * This function will return true if the player's action is stopped. It will return false if the player is not
    * performing an action when this function is called.
    *
-   * @returns True if the playerâs action is stopped, false if the player is not performing an action.
+   * @returns True if the player’s action is stopped, false if the player is not performing an action.
    */
   stopAction(): boolean;
 
@@ -2007,12 +2007,12 @@ export interface Singularity {
    * RAM cost: 3 GB * 16/4/1
    *
    *
-   * This function will upgrade amount of RAM on the playerâs home computer. The cost is
+   * This function will upgrade amount of RAM on the player’s home computer. The cost is
    * the same as if you were to do it manually.
    *
-   * This function will return true if the playerâs home computer RAM is successfully upgraded, and false otherwise.
+   * This function will return true if the player’s home computer RAM is successfully upgraded, and false otherwise.
    *
-   * @returns True if the playerâs home computer RAM is successfully upgraded, and false otherwise.
+   * @returns True if the player’s home computer RAM is successfully upgraded, and false otherwise.
    */
   upgradeHomeRam(): boolean;
 
@@ -2022,12 +2022,12 @@ export interface Singularity {
    * RAM cost: 3 GB * 16/4/1
    *
    *
-   * This function will upgrade amount of cores on the playerâs home computer. The cost is
+   * This function will upgrade amount of cores on the player’s home computer. The cost is
    * the same as if you were to do it manually.
    *
-   * This function will return true if the playerâs home computer cores is successfully upgraded, and false otherwise.
+   * This function will return true if the player’s home computer cores is successfully upgraded, and false otherwise.
    *
-   * @returns True if the playerâs home computer cores is successfully upgraded, and false otherwise.
+   * @returns True if the player’s home computer cores is successfully upgraded, and false otherwise.
    */
   upgradeHomeCores(): boolean;
 
@@ -2037,9 +2037,9 @@ export interface Singularity {
    * RAM cost: 1.5 GB * 16/4/1
    *
    *
-   * Returns the cost of upgrading the playerâs home computer RAM.
+   * Returns the cost of upgrading the player’s home computer RAM.
    *
-   * @returns Cost of upgrading the playerâs home computer RAM.
+   * @returns Cost of upgrading the player’s home computer RAM.
    */
   getUpgradeHomeRamCost(): number;
 
@@ -2049,9 +2049,9 @@ export interface Singularity {
    * RAM cost: 1.5 GB * 16/4/1
    *
    *
-   * Returns the cost of upgrading the playerâs home computer cores.
+   * Returns the cost of upgrading the player’s home computer cores.
    *
-   * @returns Cost of upgrading the playerâs home computer cores.
+   * @returns Cost of upgrading the player’s home computer cores.
    */
   getUpgradeHomeCoresCost(): number;
 
@@ -2107,7 +2107,7 @@ export interface Singularity {
    *
    *
    * This function will set you to start working at your current job at a specified company at which you are employed.
-   * If you are already in the middle of some âworkingâ action (such as working for a faction, training at a gym, or
+   * If you are already in the middle of some “working” action (such as working for a faction, training at a gym, or
    * creating a program), then running this function will cancel that action.
    *
    * This function will return true if the player starts working, and false otherwise.
@@ -2152,7 +2152,7 @@ export interface Singularity {
    *
    * This function will return the job name if you successfully get a job/promotion,
    * and null otherwise. Note that if you are trying to use this function to
-   * apply for a promotion and donât get one, the function will return null.
+   * apply for a promotion and don’t get one, the function will return null.
    *
    * @param companyName - Name of company to apply to.
    * @param field - Field to which you want to apply.
@@ -2288,7 +2288,7 @@ export interface Singularity {
    *
    * This function will set you to start working for the specified faction. You must be a member of the faction and
    * that faction must have the specified work type, or else this function will fail. If you are already in the
-   * middle of some âworkingâ action (such as working for a company, training at a gym, or creating a program), then
+   * middle of some “working” action (such as working for a company, training at a gym, or creating a program), then
    * running this function will cancel that action.
    *
    * This function will return true if you successfully start working for the specified faction, and false otherwise.
@@ -2386,7 +2386,7 @@ export interface Singularity {
    *
    *
    * This function will automatically set you to start working on creating the
-   * specified program. If you are already in the middle of some âworkingâ action
+   * specified program. If you are already in the middle of some “working” action
    * (such as working for a company, training at a gym, or taking a course), then
    * running this function will automatically cancel that action and give you your
    * earnings.
@@ -2424,13 +2424,13 @@ export interface Singularity {
    *
    *
    * This function is used to automatically attempt to commit crimes.
-   * If you are already in the middle of some âworkingâ action (such
+   * If you are already in the middle of some ‘working’ action (such
    * as working for a company or training at a gym), then running this
    * function will automatically cancel that action and give you your
    * earnings.
    *
    * This function returns the number of milliseconds it takes to attempt the
-   * specified crime (e.g. It takes 60 seconds to attempt the âRob Storeâ crime,
+   * specified crime (e.g. It takes 60 seconds to attempt the ‘Rob Store’ crime,
    * so running `commitCrime('Rob Store')` will return 60,000).
    *
    * @param crime - Name of crime to attempt.
@@ -2627,7 +2627,7 @@ export interface Singularity {
    * RAM cost: 5 GB * 16/4/1
    *
    *
-   * This function will perform a reset even if you donât have any augmentation installed.
+   * This function will perform a reset even if you don’t have any augmentation installed.
    *
    * @param cbScript - This is a script that will automatically be run after Augmentations are installed (after the reset). This script will be run with no arguments and 1 thread. It must be located on your home computer.
    */
@@ -2850,7 +2850,7 @@ export interface Hacknet {
    *
    * Purchases a new Hacknet Node. Returns a number with the index of the
    * Hacknet Node. This index is equivalent to the number at the end of
-   * the Hacknet Nodeâs name (e.g. The Hacknet Node named `hacknet-node-4`
+   * the Hacknet Node’s name (e.g. The Hacknet Node named `hacknet-node-4`
    * will have an index of 4).
    *
    * If the player cannot afford to purchase a new Hacknet Node then the function will return -1.
@@ -2893,14 +2893,14 @@ export interface Hacknet {
    *
    * Tries to upgrade the level of the specified Hacknet Node by n.
    *
-   * Returns true if the Hacknet Nodeâs level is successfully upgraded by n
+   * Returns true if the Hacknet Node’s level is successfully upgraded by n
    * or if it is upgraded by some positive amount and the Node reaches its max level.
    *
    * Returns false otherwise.
    *
    * @param index - Index/Identifier of Hacknet Node.
    * @param n - Number of levels to purchase. Must be positive. Will be rounded to the nearest integer. Defaults to 1 if not specified.
-   * @returns True if the Hacknet Nodeâs level is successfully upgraded, false otherwise.
+   * @returns True if the Hacknet Node’s level is successfully upgraded, false otherwise.
    */
   upgradeLevel(index: number, n?: number): boolean;
 
@@ -2909,18 +2909,18 @@ export interface Hacknet {
    * @remarks
    * RAM cost: 0 GB
    *
-   * Tries to upgrade the specified Hacknet Nodeâs RAM n times.
-   * Note that each upgrade doubles the Nodeâs RAM.
-   * So this is equivalent to multiplying the Nodeâs RAM by 2 n.
+   * Tries to upgrade the specified Hacknet Node’s RAM n times.
+   * Note that each upgrade doubles the Node’s RAM.
+   * So this is equivalent to multiplying the Node’s RAM by 2 n.
    *
-   * Returns true if the Hacknet Nodeâs RAM is successfully upgraded n times
+   * Returns true if the Hacknet Node’s RAM is successfully upgraded n times
    * or if it is upgraded some positive number of times and the Node reaches its max RAM.
    *
    * Returns false otherwise.
    *
    * @param index - Index/Identifier of Hacknet Node.
    * @param n - Number of times to upgrade RAM. Must be positive. Will be rounded to the nearest integer. Defaults to 1 if not specified.
-   * @returns True if the Hacknet Nodeâs RAM is successfully upgraded, false otherwise.
+   * @returns True if the Hacknet Node’s RAM is successfully upgraded, false otherwise.
    */
   upgradeRam(index: number, n?: number): boolean;
 
@@ -2938,7 +2938,7 @@ export interface Hacknet {
    *
    * @param index - Index/Identifier of Hacknet Node.
    * @param n - Number of cores to purchase. Must be positive. Will be rounded to the nearest integer. Defaults to 1 if not specified.
-   * @returns True if the Hacknet Nodeâs cores are successfully purchased, false otherwise.
+   * @returns True if the Hacknet Node’s cores are successfully purchased, false otherwise.
    */
   upgradeCore(index: number, n?: number): boolean;
 
@@ -2949,16 +2949,16 @@ export interface Hacknet {
    *
    * This function is only applicable for Hacknet Servers (the upgraded version of a Hacknet Node).
    *
-   * Tries to upgrade the specified Hacknet Serverâs cache n times.
+   * Tries to upgrade the specified Hacknet Server’s cache n times.
    *
-   * Returns true if it successfully upgrades the Serverâs cache n times,
+   * Returns true if it successfully upgrades the Server’s cache n times,
    * or if it purchases some positive amount and the Server reaches its max cache level.
    *
    * Returns false otherwise.
    *
    * @param index - Index/Identifier of Hacknet Node.
    * @param n - Number of cache levels to purchase. Must be positive. Will be rounded to the nearest integer. Defaults to 1 if not specified.
-   * @returns True if the Hacknet Nodeâs cache level is successfully upgraded, false otherwise.
+   * @returns True if the Hacknet Node’s cache level is successfully upgraded, false otherwise.
    */
   upgradeCache(index: number, n?: number): boolean;
 
@@ -3395,7 +3395,7 @@ export interface Bladeburner {
    * @remarks
    * RAM cost: 1 GB
    *
-   * @returns Object that represents the playerâs current Bladeburner action, or null if no action is being performed.
+   * @returns Object that represents the player’s current Bladeburner action, or null if no action is being performed.
    */
   getCurrentAction(): BladeburnerCurAction | null;
 
@@ -3454,7 +3454,7 @@ export interface Bladeburner {
    *
    * Returns the average Bladeburner reputation gain for successfully
    * completing the specified action.
-   * Note that this value is an âaverageâ and the real reputation gain may vary slightly from this value.
+   * Note that this value is an ‘average’ and the real reputation gain may vary slightly from this value.
    *
    * @param type - Type of action.
    * @param name - Name of action. Must be an exact match.
@@ -3601,9 +3601,9 @@ export interface Bladeburner {
    * @remarks
    * RAM cost: 4 GB
    *
-   * Returns the playerâs Bladeburner Rank.
+   * Returns the player’s Bladeburner Rank.
    *
-   * @returns Playerâs Bladeburner Rank.
+   * @returns Player’s Bladeburner Rank.
    */
   getRank(): number;
 
@@ -3843,15 +3843,15 @@ export interface Bladeburner {
    * @remarks
    * RAM cost: 0 GB
    *
-   * Returns the amount of accumulated âbonus timeâ (milliseconds) for the Bladeburner mechanic.
+   * Returns the amount of accumulated “bonus time” (milliseconds) for the Bladeburner mechanic.
    *
-   * âBonus timeâ is accumulated when the game is offline or if the game is inactive in the browser.
+   * “Bonus time” is accumulated when the game is offline or if the game is inactive in the browser.
    *
-   * âBonus timeâ makes the game progress faster, up to 5x the normal speed.
-   * For example, if an action takes 30 seconds to complete, but youâve accumulated over
+   * “Bonus time” makes the game progress faster, up to 5x the normal speed.
+   * For example, if an action takes 30 seconds to complete, but you’ve accumulated over
    * 30 seconds in bonus time, then the action will only take 6 seconds in real life to complete.
    *
-   * @returns Amount of accumulated âbonus timeâ (milliseconds) for the Bladeburner mechanic.
+   * @returns Amount of accumulated “bonus time” (milliseconds) for the Bladeburner mechanic.
    */
   getBonusTime(): number;
 
@@ -3941,7 +3941,7 @@ export interface CodingContract {
    *
    * @param filename - Filename of the contract.
    * @param host - Hostname of the server containing the contract. Optional. Defaults to current server if not provided.
-   * @returns Contractâs text description.
+   * @returns Contract’s text description.
    */
   getDescription(filename: string, host?: string): string;
 
@@ -3951,12 +3951,12 @@ export interface CodingContract {
    * RAM cost: 5 GB
    *
    * Get the data associated with the specific Coding Contract.
-   * Note that this is not the same as the contractâs description.
+   * Note that this is not the same as the contract’s description.
    * This is just the data that the contract wants you to act on in order to solve the contract.
    *
    * @param filename - Filename of the contract.
    * @param host - Host of the server containing the contract. Optional. Defaults to current server if not provided.
-   * @returns The specified contractâs data, data type depends on contract type.
+   * @returns The specified contract’s data, data type depends on contract type.
    */
   getData(filename: string, host?: string): any;
 
@@ -4175,7 +4175,7 @@ export interface Gang {
    * RAM cost: 2 GB
    *
    * Attempts to assign the specified Gang Member to the specified task.
-   * If an invalid task is specified, the Gang member will be set to idle (âUnassignedâ).
+   * If an invalid task is specified, the Gang member will be set to idle (“Unassigned”).
    *
    * @param memberName - Name of Gang member to assign.
    * @param taskName - Task to assign.
@@ -4321,11 +4321,11 @@ export interface Gang {
    * @remarks
    * RAM cost: 0 GB
    *
-   * Returns the amount of accumulated âbonus timeâ (milliseconds) for the Gang mechanic.
+   * Returns the amount of accumulated “bonus time” (milliseconds) for the Gang mechanic.
    *
-   * âBonus timeâ is accumulated when the game is offline or if the game is inactive in the browser.
+   * “Bonus time” is accumulated when the game is offline or if the game is inactive in the browser.
    *
-   * âBonus timeâ makes the game progress faster, up to 25x the normal speed.
+   * “Bonus time” makes the game progress faster, up to 25x the normal speed.
    *
    * @returns Bonus time for the Gang mechanic in milliseconds.
    */
@@ -5816,11 +5816,11 @@ interface UserInterface {
    * @remarks
    * RAM cost: 0 GB
    *
-   * Opens a scriptâs logs. This is functionally the same as the tail Terminal command.
+   * Opens a script’s logs. This is functionally the same as the tail Terminal command.
    *
-   * If the function is called with no arguments, it will open the current scriptâs logs.
+   * If the function is called with no arguments, it will open the current script’s logs.
    *
-   * Otherwise, the PID or filename, hostname/ip, and argsâ¦ arguments can be used to get the logs from another script.
+   * Otherwise, the PID or filename, hostname/ip, and args… arguments can be used to get the logs from another script.
    * Remember that scripts are uniquely identified by both their names and arguments.
    *
    * @example
@@ -5887,9 +5887,9 @@ interface UserInterface {
    * @remarks
    * RAM cost: 0 GB
    *
-   * Closes a scriptâs logs. This is functionally the same as pressing the "Close" button on the tail window.
+   * Closes a script’s logs. This is functionally the same as pressing the "Close" button on the tail window.
    *
-   * If the function is called with no arguments, it will close the current scriptâs logs.
+   * If the function is called with no arguments, it will close the current script’s logs.
    *
    * Otherwise, the pid argument can be used to close the logs from another script.
    *
@@ -5908,7 +5908,7 @@ interface UserInterface {
    *
    * The title is saved across restarts, but only if it is a simple string.
    *
-   * If the pid is unspecified, it will modify the current scriptâs logs.
+   * If the pid is unspecified, it will modify the current script’s logs.
    *
    * Otherwise, the pid argument can be used to change the logs from another script.
    *
@@ -5930,7 +5930,7 @@ interface UserInterface {
    *
    * If ran without a filename or pid, this will affect the current script's tail window.
    *
-   * Otherwise, the PID or filename, hostname/ip, and argsâ¦ arguments can be used to target the tail window from another script.
+   * Otherwise, the PID or filename, hostname/ip, and args… arguments can be used to target the tail window from another script.
    * Remember that scripts are uniquely identified by both their names and arguments.
    *
    * @param pixel - Optional. The new font size in pixels. If omitted, the default tail font size is used.
@@ -6161,7 +6161,7 @@ export interface NS {
    * RAM cost: 0.1 GB
    *
    * Function that is used to try and hack servers to steal money and gain hacking experience.
-   * The runtime for this command depends on your hacking level and the target serverâs
+   * The runtime for this command depends on your hacking level and the target server’s
    * security level when this function is called. In order to hack a server you must first gain root access to that server
    * and also have the required hacking level.
    *
@@ -6169,7 +6169,7 @@ export interface NS {
    * server to hack that server. For example, you can create a script that hacks the `foodnstuff`
    * server and run that script on any server in the game.
    *
-   * A successful `hack()` on a server will raise that serverâs security level by 0.002 per thread. You can use
+   * A successful `hack()` on a server will raise that server’s security level by 0.002 per thread. You can use
    * {@link NS.hackAnalyzeSecurity | hackAnalyzeSecurity} to calculate the security increase for a number of threads.
    *
    * @example
@@ -6233,8 +6233,8 @@ export interface NS {
    * @remarks
    * RAM cost: 0.15 GB
    *
-   * Use your hacking skills to attack a serverâs security, lowering the serverâs security level.
-   * The runtime for this function depends on your hacking level and the target serverâs security
+   * Use your hacking skills to attack a server’s security, lowering the server’s security level.
+   * The runtime for this function depends on your hacking level and the target server’s security
    * level when this function is called.
    *
    * This function usually lowers the security level of the target server by 0.05 per thread, and only in unusual
@@ -6300,7 +6300,7 @@ export interface NS {
    * @remarks
    * RAM cost: 1 GB
    *
-   * Returns the part of the specified serverâs money you will steal with a single thread hack.
+   * Returns the part of the specified server’s money you will steal with a single thread hack.
    *
    * Like other basic hacking analysis functions, this calculation uses the current status of the player and server.
    * To calculate using hypothetical server or player status, obtain access to the Formulas API and use {@link HackingFormulas.hackPercent | formulas.hacking.hackPercent}.
@@ -6430,7 +6430,7 @@ export interface NS {
   asleep(millis: number): Promise<true>;
 
   /**
-   * Prints one or more values or variables to the scriptâs logs.
+   * Prints one or more values or variables to the script’s logs.
    * @remarks
    * RAM cost: 0 GB
    *
@@ -6491,7 +6491,7 @@ export interface NS {
   printRaw(node: ReactNode): void;
 
   /**
-   * Prints a formatted string to the scriptâs logs.
+   * Prints a formatted string to the script’s logs.
    * @remarks
    * RAM cost: 0 GB
    *
@@ -6554,7 +6554,7 @@ export interface NS {
   tprintf(format: string, ...values: any[]): void;
 
   /**
-   * Clears the scriptâs logs.
+   * Clears the script’s logs.
    * @remarks
    * RAM cost: 0 GB
    */
@@ -6622,12 +6622,12 @@ export interface NS {
    * @remarks
    * RAM cost: 0 GB
    *
-   * Returns a scriptâs logs. The logs are returned as an array, where each line is an element in the array.
+   * Returns a script’s logs. The logs are returned as an array, where each line is an element in the array.
    * The most recently logged line is at the end of the array.
-   * Note that there is a maximum number of lines that a script stores in its logs. This is configurable in the gameâs options.
-   * If the function is called with no arguments, it will return the current scriptâs logs.
+   * Note that there is a maximum number of lines that a script stores in its logs. This is configurable in the game’s options.
+   * If the function is called with no arguments, it will return the current script’s logs.
    *
-   * Otherwise, the PID or filename, hostname/ip, and argsâ¦ arguments can be used to get logs from another script.
+   * Otherwise, the PID or filename, hostname/ip, and args… arguments can be used to get logs from another script.
    * Remember that scripts are uniquely identified by both their names and arguments.
    *
    * @example
@@ -6678,11 +6678,11 @@ export interface NS {
    * @remarks
    * RAM cost: 0 GB
    *
-   * Opens a scriptâs logs. This is functionally the same as the tail Terminal command.
+   * Opens a script’s logs. This is functionally the same as the tail Terminal command.
    *
-   * If the function is called with no arguments, it will open the current scriptâs logs.
+   * If the function is called with no arguments, it will open the current script’s logs.
    *
-   * Otherwise, the PID or filename, hostname/ip, and argsâ¦ arguments can be used to get the logs from another script.
+   * Otherwise, the PID or filename, hostname/ip, and args… arguments can be used to get the logs from another script.
    * Remember that scripts are uniquely identified by both their names and arguments.
    *
    * @example
@@ -6745,9 +6745,9 @@ export interface NS {
    * @remarks
    * RAM cost: 0 GB
    *
-   * Closes a scriptâs logs. This is functionally the same as pressing the "Close" button on the tail window.
+   * Closes a script’s logs. This is functionally the same as pressing the "Close" button on the tail window.
    *
-   * If the function is called with no arguments, it will close the current scriptâs logs.
+   * If the function is called with no arguments, it will close the current script’s logs.
    *
    * Otherwise, the pid argument can be used to close the logs from another script.
    *
@@ -6769,7 +6769,7 @@ export interface NS {
    *
    * The title is saved across restarts, but only if it is a simple string.
    *
-   * If the pid is unspecified, it will modify the current scriptâs logs.
+   * If the pid is unspecified, it will modify the current script’s logs.
    *
    * Otherwise, the pid argument can be used to change the logs from another script.
    *
@@ -6978,13 +6978,13 @@ export interface NS {
    *
    * @example
    * ```js
-   * //The simplest way to use the run command is to call it with just the script name. The following example will run âfoo.jsâ single-threaded with no arguments:
+   * //The simplest way to use the run command is to call it with just the script name. The following example will run ‘foo.js’ single-threaded with no arguments:
    * ns.run("foo.js");
    *
-   * //The following example will run âfoo.jsâ but with 5 threads instead of single-threaded:
+   * //The following example will run ‘foo.js’ but with 5 threads instead of single-threaded:
    * ns.run("foo.js", {threads: 5});
    *
-   * //This next example will run âfoo.jsâ single-threaded, and will pass the string âfoodnstuffâ into the script as an argument:
+   * //This next example will run ‘foo.js’ single-threaded, and will pass the string ‘foodnstuff’ into the script as an argument:
    * ns.run("foo.js", 1, "foodnstuff");
    * ```
    * @param script - Filename of script to run.
@@ -7022,7 +7022,7 @@ export interface NS {
    * ns.exec("generic-hack.js", "joesguns", {threads: 10});
    *
    * // This last example will try to run the script foo.js on the foodnstuff server
-   * // with 5 threads. It will also pass the number 1 and the string âtestâ in as
+   * // with 5 threads. It will also pass the number 1 and the string “test” in as
    * // arguments to the script.
    * ns.exec("foo.js", "foodnstuff", 5, 1, "test");
    * ```
@@ -7053,7 +7053,7 @@ export interface NS {
    *
    * @example
    * ```js
-   * //The following example will execute the script âfoo.jsâ with 10 threads, in 500 milliseconds and the arguments âfoodnstuffâ and 90:
+   * //The following example will execute the script ‘foo.js’ with 10 threads, in 500 milliseconds and the arguments ‘foodnstuff’ and 90:
    * ns.spawn("foo.js", {threads: 10, spawnDelay: 500}, "foodnstuff", 90);
    * ```
    * @param script - Filename of script to execute.
@@ -7104,7 +7104,7 @@ export interface NS {
    * // kill the script "foo.js" on the "n00dles" server with no arguments.
    * ns.kill("foo.js", "n00dles");
    *
-   * // kill the script foo.js on the current server that was run with the arguments [1, âfoodnstuffâ, false]:
+   * // kill the script foo.js on the current server that was run with the arguments [1, “foodnstuff”, false]:
    * ns.kill("foo.js", ns.getHostname(), 1, "foodnstuff", false);
    * ```
    * @param filename - Filename of the script to kill.
@@ -7162,7 +7162,7 @@ export interface NS {
    * ```
    * @param files - Filename or an array of filenames of script/literature files to copy. Note that if a file is located in a subdirectory, the filename must include the leading `/`.
    * @param destination - Hostname of the destination server, which is the server to which the file will be copied.
-   * @param source - Hostname of the source server, which is the server from which the file will be copied. This argument is optional and if itâs omitted the source will be the current server.
+   * @param source - Hostname of the source server, which is the server from which the file will be copied. This argument is optional and if it’s omitted the source will be the current server.
    * @returns True if the file is successfully copied over and false otherwise. If the files argument is an array then this function will return false if any of the operations failed.
    */
   scp(files: string | string[], destination: string, source?: string): boolean;
@@ -7196,7 +7196,7 @@ export interface NS {
    *   ns.tprint(script.args);
    * }
    * ```
-   * @param host - Host address of the target server. If not specified, it will be the current serverâs IP by default.
+   * @param host - Host address of the target server. If not specified, it will be the current server’s IP by default.
    * @returns Array with general information about all scripts running on the specified target server.
    */
   ps(host?: string): ProcessInfo[];
@@ -7229,11 +7229,11 @@ export interface NS {
   getHostname(): string;
 
   /**
-   * Returns the playerâs current hacking level.
+   * Returns the player’s current hacking level.
    *
    * @remarks
    * RAM cost: 0.05 GB
-   * @returns Playerâs current hacking level
+   * @returns Player’s current hacking level
    */
   getHackingLevel(): number;
 
@@ -7242,7 +7242,7 @@ export interface NS {
    * @remarks
    * RAM cost: 0.25 GB
    *
-   * Returns an object containing the Playerâs hacking related multipliers.
+   * Returns an object containing the Player’s hacking related multipliers.
    * These multipliers are returned in fractional forms, not percentages
    * (e.g. 1.5 instead of 150%).
    *
@@ -7252,7 +7252,7 @@ export interface NS {
    * ns.tprint(`chance: ${mults.chance}`);
    * ns.tprint(`growth: ${mults.growth}`);
    * ```
-   * @returns Object containing the Playerâs hacking related multipliers.
+   * @returns Object containing the Player’s hacking related multipliers.
    */
   getHackingMultipliers(): HackingMultipliers;
 
@@ -7261,7 +7261,7 @@ export interface NS {
    * @remarks
    * RAM cost: 0.25 GB
    *
-   * Returns an object containing the Playerâs hacknet related multipliers.
+   * Returns an object containing the Player’s hacknet related multipliers.
    * These multipliers are returned in fractional forms, not percentages
    * (e.g. 1.5 instead of 150%).
    *
@@ -7271,7 +7271,7 @@ export interface NS {
    * ns.tprint(`production: ${mults.production}`);
    * ns.tprint(`purchaseCost: ${mults.purchaseCost}`);
    * ```
-   * @returns Object containing the Playerâs hacknet related multipliers.
+   * @returns Object containing the Player’s hacknet related multipliers.
    */
   getHacknetMultipliers(): HacknetMultipliers;
 
@@ -7291,7 +7291,7 @@ export interface NS {
    * RAM cost: 0.1 GB
    *
    * Returns the amount of money available on a server.
-   * Running this function on the home computer will return the playerâs money.
+   * Running this function on the home computer will return the player’s money.
    *
    * @example
    * ```js
@@ -7320,15 +7320,15 @@ export interface NS {
    * @remarks
    * RAM cost: 0.1 GB
    *
-   * Returns the serverâs intrinsic âgrowth parameterâ. This growth
+   * Returns the server’s intrinsic “growth parameter”. This growth
    * parameter is a number typically between 0 and 100 that represents
-   * how quickly the serverâs money grows. This parameter affects the
-   * percentage by which the serverâs money is increased when using the
+   * how quickly the server’s money grows. This parameter affects the
+   * percentage by which the server’s money is increased when using the
    * grow function. A higher growth parameter will result in a
    * higher percentage increase from grow.
    *
    * @param host - Hostname of target server.
-   * @returns Parameter that affects the percentage by which the serverâs money is increased when using the grow function.
+   * @returns Parameter that affects the percentage by which the server’s money is increased when using the grow function.
    */
   getServerGrowth(host: string): number;
 
@@ -7337,7 +7337,7 @@ export interface NS {
    * @remarks
    * RAM cost: 0.1 GB
    *
-   * Returns the security level of the target server. A serverâs security
+   * Returns the security level of the target server. A server’s security
    * level is denoted by a number, typically between 1 and 100
    * (but it can go above 100).
    *
@@ -7420,7 +7420,7 @@ export interface NS {
    *
    * Returns a boolean indicating whether the specified file exists on the target server.
    * The filename for programs is case-insensitive, other file types are case-sensitive.
-   * For example, fileExists(âbrutessh.exeâ) will work fine, even though the actual program
+   * For example, fileExists(“brutessh.exe”) will work fine, even though the actual program
    * is named 'BruteSSH.exe'.
    *
    * @example
@@ -7457,7 +7457,7 @@ export interface NS {
    * //The function call will return true if there is a script named foo.js with no arguments running on the current server, and false otherwise:
    * ns.isRunning("foo.js", ns.getHostname());
    *
-   * //The function call will return true if there is a script named foo.js running with the arguments 1, 5, and âtestâ (in that order) on the joesguns server, and false otherwise:
+   * //The function call will return true if there is a script named foo.js running with the arguments 1, 5, and “test” (in that order) on the joesguns server, and false otherwise:
    * ns.isRunning("foo.js", "joesguns", 1, 5, "test");
    * ```
    * @param script - Filename or PID of script to check. This is case-sensitive.
@@ -7535,7 +7535,7 @@ export interface NS {
    * the function to fail. If there is already a server with the specified hostname,
    * then the function will automatically append a number at the end of the hostname
    * argument value until it finds a unique hostname. For example, if the script calls
-   * `purchaseServer(âfooâ, 4)` but a server named âfooâ already exists, then it will
+   * `purchaseServer(“foo”, 4)` but a server named “foo” already exists, then it will
    * automatically change the hostname to `foo-0`. If there is already a server with the
    * hostname `foo-0`, then it will change the hostname to `foo-1`, and so on.
    *
@@ -7644,9 +7644,9 @@ export interface NS {
    *
    * This function will write data to that file. If the specified file does not exist,
    * then it will be created. The third argument mode defines how the data will be written to
-   * the file. If mode is set to âwâ, then the data is written in âwriteâ mode which means
+   * the file. If mode is set to “w”, then the data is written in “write” mode which means
    * that it will overwrite all existing data on the file. If mode is set to any other value
-   * then the data will be written in âappendâ mode which means that the data will be added at the
+   * then the data will be written in “append” mode which means that the data will be added at the
    * end of the file.
    *
    * @param filename - Name of the file to be written to.
@@ -7703,7 +7703,7 @@ export interface NS {
    *
    * This function is used to peek at the data from a port. It returns the
    * first element in the specified port without removing that element. If
-   * the port is empty, the string âNULL PORT DATAâ will be returned.
+   * the port is empty, the string “NULL PORT DATA” will be returned.
    *
    * @param portNumber - Port to peek. Must be a positive integer.
    * @returns Data in the specified port.
@@ -7757,7 +7757,7 @@ export interface NS {
    *
    * Read data from that port. A port is a serialized queue.
    * This function will remove the first element from that queue and return it.
-   * If the queue is empty, then the string âNULL PORT DATAâ will be returned.
+   * If the queue is empty, then the string “NULL PORT DATA” will be returned.
    * @param portNumber - Port to read from. Must be a positive integer.
    * @returns The data read.
    */
@@ -7806,7 +7806,7 @@ export interface NS {
    * //The function call will return true if there is any script named foo.js running on the foodnstuff server, and false otherwise:
    * ns.scriptRunning("foo.js", "foodnstuff");
    *
-   * //The function call will return true if there is any script named âfoo.jsâ running on the current server, and false otherwise:
+   * //The function call will return true if there is any script named “foo.js” running on the current server, and false otherwise:
    * ns.scriptRunning("foo.js", ns.getHostname());
    * ```
    * @param script - Filename of script to check. This is case-sensitive.
@@ -7899,7 +7899,7 @@ export interface NS {
    * @returns An array of two values.
    * The first value is the total income (dollar / second) of all of your active scripts
    * (scripts that are currently running on any server).
-   * The second value is the total income (dollar / second) that youâve earned from scripts
+   * The second value is the total income (dollar / second) that you’ve earned from scripts
    * since you last installed Augmentations.
    */
   getTotalScriptIncome(): [number, number];
@@ -7912,8 +7912,8 @@ export interface NS {
    * Returns the amount of income the specified script generates while online
    * (when the game is open, does not apply for offline income). Remember that
    * a script is uniquely identified by both its name and its arguments. So for
-   * example if you ran a script with the arguments âfoodnstuffâ and â5â then
-   * in order to use this function to get that scriptâs income you must specify
+   * example if you ran a script with the arguments “foodnstuff” and “5” then
+   * in order to use this function to get that script’s income you must specify
    * those same arguments in the same order in this function call.
    *
    * @param script - Filename of script.
@@ -7996,7 +7996,7 @@ export interface NS {
    *
    * This function has some quirky undocumented behaviors. This is a non-exhaustive list of those behaviors:
    *
-   * - "Infinity" and "-Infinity" are returned as "â" and "-â", respectively.
+   * - "Infinity" and "-Infinity" are returned as "∞" and "-∞", respectively.
    *
    * - If you disable the suffix form in the settings page or the absolute value is greater than or equal to 1e33, this
    * function will use the exponential form. This means that, if Math.abs(n) >= 1e33, the returned value is always in
@@ -8141,7 +8141,7 @@ export interface NS {
    *
    * @param txt - Text to appear in the prompt dialog box.
    * @param options - Options to modify the prompt the player is shown.
-   * @returns True if the player clicks âYesâ; false if the player clicks âNoâ; or the value entered by the player.
+   * @returns True if the player clicks “Yes”; false if the player clicks “No”; or the value entered by the player.
    */
   prompt(
     txt: string,
@@ -8174,7 +8174,7 @@ export interface NS {
    * do not allow cross-origin resource sharing (CORS).
    *
    * IMPORTANT: This is an asynchronous function that returns a Promise.
-   * The Promiseâs resolved value will be a boolean indicating whether or not the data was
+   * The Promise’s resolved value will be a boolean indicating whether or not the data was
    * successfully retrieved from the URL. Because the function is async and returns a Promise,
    * it is recommended you use wget in NetscriptJS (Netscript 2.0).
    *
@@ -8729,7 +8729,7 @@ declare enum CodingContractName {
   CompressionIILZDecompression = "Compression II: LZ Decompression",
   CompressionIIILZCompression = "Compression III: LZ Compression",
   EncryptionICaesarCipher = "Encryption I: Caesar Cipher",
-  EncryptionIIVigenereCipher = "Encryption II: VigenÃ¨re Cipher",
+  EncryptionIIVigenereCipher = "Encryption II: Vigenère Cipher",
   SquareRoot = "Square Root",
 }
 

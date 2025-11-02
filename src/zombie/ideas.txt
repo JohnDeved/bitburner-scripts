@@ -1,0 +1,26 @@
+master-jit "window of oppertunity" scheduler
+
+- runs scheduler in 1ms interval
+- tracks slave start, estimated end time, (and estimated result if i figure it out), via slave script props
+- on schedule interval checks all current running slave processes and their props and and processes if a complimentary slave can be launched
+- complimentary slaves are calculated by their own estimated runtime and if a slave they would compliment is estimated to end right before their own estimated end time
+- also checks for the best current tarets every 1ms and launches weaken (since they take the longest) for the best targets ($/s)
+- weaken1 launches on best targets
+- weaken2 complements a weaken1 with a 2ms launch offset
+- grow compliments a weaken1
+- hack complements a weaken2
+
+finishing times should look like this
+
+finishing times ms offset:
+0ms - weaken1
+1ms - grow
+2ms - weaken2
+3ms - hack
+4ms - space for potential weaken1
+5ms - space for potential weaken1
+...
+
+lets call these ms slots
+they dont have to be 1ms - could be longer, maybe we play arround with that
+formulas lets you do most of the same as the normal api, but you can pass simulated servers as param
