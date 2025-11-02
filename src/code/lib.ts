@@ -1,18 +1,36 @@
-export function ensureAdmin(ns: NS, server: Server) {
-  if (server.hasAdminRights) return true
+import { DEFAULT_HOME_RAM_RESERVE, DEFAULT_USE_HOME_AS_SLAVE } from './config.js'
 
-  if (server.openPortCount! >= server.numOpenPortsRequired!) {
-    return ns.nuke(server.hostname)
+export function ensureOpenPorts(ns: NS, server: Server) {
+  const programs: Array<{ file: string; action: () => void }> = [
+    { file: 'BruteSSH.exe', action: () => ns.brutessh(server.hostname) },
+    { file: 'FTPCrack.exe', action: () => ns.ftpcrack(server.hostname) },
+    { file: 'relaySMTP.exe', action: () => ns.relaysmtp(server.hostname) },
+    { file: 'HTTPWorm.exe', action: () => ns.httpworm(server.hostname) },
+    { file: 'SQLInject.exe', action: () => ns.sqlinject(server.hostname) },
+  ]
+
+  for (const program of programs) {
+    if (!ns.fileExists(program.file, 'home')) continue
+    try {
+      program.action()
+    } catch {
+      // ignore failures on copied programs
+    }
   }
 
-  return false
+  return ns.getServer(server.hostname).openPortCount ?? 0
 }
 
-export function ensureAdminCheap(ns: NS, host: string) {
-  if (ns.hasRootAccess(host)) return true
-  
-  if (ns.getServerNumPortsRequired(host) <= 1) {
-    return ns.nuke(host)
+export function ensureAdmin(ns: NS, server: Server | string) {
+  if (typeof server === 'string') server = ns.getServer(server)
+  if (server.hasAdminRights) return true
+
+  const openPorts = ensureOpenPorts(ns, server)
+  const refreshedServer = ns.getServer(server.hostname)
+
+  if (openPorts >= (refreshedServer.numOpenPortsRequired ?? server.numOpenPortsRequired ?? 0)) {
+    ns.nuke(server.hostname)
+    return ns.getServer(server.hostname).hasAdminRights
   }
 
   return false
@@ -22,16 +40,6 @@ export function ensureHacking(ns: NS, server: Server) {
   if (ensureAdmin(ns, server)) {
     if (server.requiredHackingSkill! <= ns.getHackingLevel()) {
       return ns.hack(server.hostname)
-    }
-  }
-
-  return 0
-}
-
-export function ensureHackingCheap(ns: NS, host: string) {
-  if (ensureAdminCheap(ns, host)) {
-    if (ns.getServerRequiredHackingLevel(host) <= ns.getHackingLevel()) {
-      return ns.hack(host)
     }
   }
 
@@ -59,49 +67,6 @@ export function deepScanServers(ns: NS) {
   return deepScan(ns).map(host => ns.getServer(host))
 }
 
-export function sortBestHackingServers(ns: NS, servers: Server[]) {
-  return servers
-    .map(server => {
-      const time = ns.getHackTime(server.hostname)
-
-      return {
-        server,
-        netHackWorth: server.moneyAvailable! / time
-      }
-    })
-    .sort((a, b) => b.netHackWorth - a.netHackWorth)
-    .map(s => s.server)
-}
-
-export function sortBestHackingServersCheap(ns: NS, hosts: string[]) {
-  return hosts
-    .map(host => {
-      const time = ns.getHackTime(host)
-      const money = ns.getServerMoneyAvailable(host)
-
-      return {
-        host,
-        netHackWorth: money / time
-      }
-    })
-    .sort((a, b) => b.netHackWorth - a.netHackWorth)
-    .map(s => s.host)
-}
-
-export function sortBestRamServers(ns: NS, servers: Server[]) {
-  return servers
-    .map(server => {
-      const freeRam = Math.max(0, server.maxRam - server.ramUsed)
-
-      return {
-        server,
-        freeRam
-      }
-    })
-    .sort((a, b) => b.freeRam - a.freeRam)
-    .map(s => s.server)
-}
-
 export function ensureScript(ns: NS, server: Server) {
   if (!ensureAdmin(ns, server)) return false
   const script = 'code/hack.ts'
@@ -117,4 +82,52 @@ export function ensureScript(ns: NS, server: Server) {
   }
 
   return true
+}
+
+
+export function ensureFile(ns: NS, host: string, file: string | string[]) {
+  const files = Array.isArray(file) ? file : [file]
+  for (const file of files) {
+    if (ns.fileExists(file, 'home')) ns.scp(file, host)
+  }
+}
+
+export function findAllAvailableSlaveServers(ns: NS, servers = deepScanServers(ns)) {
+  const purchased = ns.getPurchasedServers?.() ?? []
+  const hostnames = new Set<string>(servers.map(server => server.hostname))
+  purchased.forEach(hostname => hostnames.add(hostname))
+  if (DEFAULT_USE_HOME_AS_SLAVE) hostnames.add('home')
+
+  const usableHosts: Server[] = []
+  for (const hostname of hostnames) {
+    if (hostname === 'home' && !DEFAULT_USE_HOME_AS_SLAVE) continue
+
+    const server = ns.getServer(hostname)
+    if (!ensureAdmin(ns, server)) continue
+
+    const refreshed = ns.getServer(hostname)
+    const reserve = hostname === 'home' ? DEFAULT_HOME_RAM_RESERVE : 0
+    const freeRam = Math.max(0, refreshed.maxRam - refreshed.ramUsed - reserve)
+    if (freeRam < 1) continue
+
+    usableHosts.push(refreshed)
+  }
+
+  return usableHosts.sort((a, b) => {
+    if ((b.maxRam ?? 0) !== (a.maxRam ?? 0)) return (b.maxRam ?? 0) - (a.maxRam ?? 0)
+    return (b.cpuCores ?? 1) - (a.cpuCores ?? 1)
+  })
+}
+
+export function getTopTargets(ns: NS) {
+  return deepScan(ns)
+    .filter(server => ensureAdmin(ns, server))
+    .map(server => ns.getServer(server))
+    .filter(server => (server.requiredHackingSkill ?? 0) <= ns.getHackingLevel())
+    .filter(server => (server.moneyMax ?? 0) > 0)
+    .sort((a, b) => {
+      const scoreA = ((a.moneyMax ?? 0) * ns.hackAnalyzeChance(a.hostname)) / Math.max(1, ns.getHackTime(a.hostname))
+      const scoreB = ((b.moneyMax ?? 0) * ns.hackAnalyzeChance(b.hostname)) / Math.max(1, ns.getHackTime(b.hostname))
+      return scoreB - scoreA
+    })
 }

@@ -1,4 +1,4 @@
-import { deepScanServers } from 'code/lib'
+import { deepScanServers } from '../code/lib'
 
 function caesarCipher(text: string, shift: number) {
   const min = 'A'.charCodeAt(0)
