@@ -7,7 +7,7 @@ import {
   findAllSlaveServers,
 } from '../code/lib'
 
-const TIME_SLOT_MS = 100
+const TIME_SLOT_MS = 1000
 
 type intents = 'weaken1' | 'grow' | 'weaken2' | 'hack'
 
@@ -19,6 +19,57 @@ function getDurationTime(ns: NS, target: string, intent: intents) {
     hack: () => ns.getHackTime(target),
   }
   return durationMap[intent]?.() ?? 0
+}
+
+const cache: Record<
+  string,
+  {
+    isOptimalSec: boolean
+    isOptimalMoney: boolean
+  }
+> = {}
+
+function getThreadRecommendation(ns: NS, targetHost: string, intent: intents) {
+  const target = ns.getServer(targetHost)
+  if (!cache[targetHost]) {
+    cache[targetHost] = { isOptimalSec: false, isOptimalMoney: false }
+  }
+
+  if (intent === 'weaken1') {
+    if (!cache[targetHost].isOptimalSec) {
+      cache[targetHost].isOptimalSec = true
+      return Math.max(
+        1,
+        Math.ceil((target.hackDifficulty! - target.minDifficulty!) / ns.weakenAnalyze(1))
+      )
+    }
+    const hackThreads = ns.hackAnalyzeThreads(targetHost, target.moneyMax! * 0.5)
+    return Math.max(1, Math.ceil(ns.hackAnalyzeSecurity(hackThreads) / ns.weakenAnalyze(1)))
+  }
+
+  if (intent === 'grow') {
+    if (!cache[targetHost].isOptimalMoney) {
+      cache[targetHost].isOptimalMoney = true
+      return Math.max(
+        1,
+        Math.ceil(
+          ns.growthAnalyze(targetHost, target.moneyMax! / Math.max(1, target.moneyAvailable!))
+        )
+      )
+    }
+    return Math.max(1, Math.ceil(ns.growthAnalyze(targetHost, 2)))
+  }
+
+  if (intent === 'weaken2') {
+    const growThreads = ns.growthAnalyze(targetHost, 2)
+    return Math.max(1, Math.ceil(ns.growthAnalyzeSecurity(growThreads) / ns.weakenAnalyze(1)))
+  }
+
+  if (intent === 'hack') {
+    return Math.max(1, Math.ceil(ns.hackAnalyzeThreads(targetHost, target.moneyMax! * 0.5)))
+  }
+
+  return 1
 }
 
 function getFinishTime(ns: NS, target: string, intent: intents) {
@@ -43,7 +94,8 @@ function launchJITAttack(ns: NS, target: string, intent: intents) {
     console.warn(`No available slave to launch JIT ${intent} on ${target}`)
     return
   }
-  launchSlave(ns, script, host.hostname, 1, target, false, intent, finishTime)
+  const threads = getThreadRecommendation(ns, target, intent)
+  launchSlave(ns, script, host.hostname, threads, target, false, intent, finishTime)
 }
 
 function getAllRunningJITTasksData(ns: NS) {
@@ -139,7 +191,10 @@ function scheduleJITTasks(ns: NS, target = 'n00dles') {
     const requiredLaunchTime = slot.before - taskDuration
 
     if (now > requiredLaunchTime + TIME_SLOT_MS) {
-      // console.warn(`Skipping JIT ${slot.intent} on ${target}, launch window has passed`)
+      console.warn(
+        `Skipping JIT ${slot.intent} on ${target}, launch window has passed by`,
+        now - (requiredLaunchTime + TIME_SLOT_MS)
+      )
       continue
     }
 
